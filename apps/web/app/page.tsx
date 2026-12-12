@@ -396,6 +396,9 @@ export default function Home() {
               <Link href="/producer">Vender</Link>
               <Link href="/affiliate">Afiliados</Link>
               <Link href="/login">Entrar</Link>
+              <Link href="/termos">Termos de Uso</Link>
+              <Link href="/privacidade">Privacidade</Link>
+              <Link href="/cookies">Cookies</Link>
             </div>
           </div>
           <div className={styles.footerBottom}>

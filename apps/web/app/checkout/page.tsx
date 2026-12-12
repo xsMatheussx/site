@@ -1,9 +1,12 @@
-﻿"use client";
+"use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import CouponSummary from "../components/CouponSummary";
 import styles from "./Checkout.module.css";
+import { apiErrorMessage } from "../../lib/api-error";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -21,11 +24,11 @@ type Quote = {
     name: string;
     price: number;
   };
+  coupon?: { code: string; percentOff: number } | null;
+  subtotal?: number;
+  discount?: number;
+  total?: number;
 };
-
-function money(value: number) {
-  return `R$ ${(value / 100).toFixed(2).replace(".", ",")}`;
-}
 
 function CheckoutContent() {
   const searchParams = useSearchParams();
@@ -36,17 +39,18 @@ function CheckoutContent() {
   const [data, setData] = useState<Quote | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loadedSlug, setLoadedSlug] = useState("");
+  const loading = Boolean(slug) && loadedSlug !== slug;
   const [buying, setBuying] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState("");
+  const [couponMessage, setCouponMessage] = useState("");
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
   useEffect(() => {
-    if (!slug) {
-      setLoading(false);
-      setError("Produto não informado.");
-      return;
-    }
+    if (!slug) return;
 
     fetch(`${API}/checkout/quote/${encodeURIComponent(slug)}`)
       .then(async (response) => {
@@ -54,8 +58,7 @@ function CheckoutContent() {
 
         if (!response.ok) {
           throw new Error(
-            result?.message ||
-              "Não foi possível carregar o produto.",
+            apiErrorMessage(response.status, result, "Não foi possível carregar o produto."),
           );
         }
 
@@ -68,17 +71,44 @@ function CheckoutContent() {
             "Não foi possível carregar o checkout.",
         );
       })
-      .finally(() => {
-        queueMicrotask(() => setLoading(false));
-      });
+      .finally(() => setLoadedSlug(slug));
   }, [slug]);
 
+  const loadError = slug ? error : "Produto não informado.";
   const product = data?.product;
   const offer = data?.offer;
 
-  const formattedPrice = useMemo(() => {
-    return offer ? money(offer.price) : "—";
-  }, [offer]);
+  const discount = data?.discount || 0;
+  const total = data?.total ?? offer?.price;
+
+  async function applyCoupon() {
+    const code = couponInput.trim();
+    setCouponMessage("");
+    if (!code) {
+      setAppliedCoupon("");
+      return;
+    }
+    setApplyingCoupon(true);
+    try {
+      const response = await fetch(
+        `${API}/checkout/quote/${encodeURIComponent(slug)}?couponCode=${encodeURIComponent(code)}`,
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(apiErrorMessage(response.status, result, "Cupom inválido."));
+      }
+      setData(result as Quote);
+      setAppliedCoupon(result.coupon?.code || code.toUpperCase());
+      setCouponMessage(
+        `Cupom ${result.coupon?.code || code.toUpperCase()} aplicado: ${result.coupon?.percentOff}% de desconto.`,
+      );
+    } catch (err: any) {
+      setAppliedCoupon("");
+      setCouponMessage(err?.message || "Cupom inválido.");
+    } finally {
+      setApplyingCoupon(false);
+    }
+  }
 
   async function buy() {
     setMessage("");
@@ -97,12 +127,21 @@ function CheckoutContent() {
     setBuying(true);
 
     try {
+      // Se estiver logado, envia o token para a compra ficar
+      // vinculada à conta e aparecer na biblioteca.
+      const token =
+        typeof window !== "undefined"
+          ? localStorage.getItem("tz_access_token") || ""
+          : "";
       const orderResponse = await fetch(
         `${API}/checkout/orders`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            ...(token
+              ? { Authorization: `Bearer ${token}` }
+              : {}),
           },
           body: JSON.stringify({
             slug,
@@ -110,6 +149,7 @@ function CheckoutContent() {
             email: email.trim(),
             method: "PIX",
             affiliateCode: ref || undefined,
+            couponCode: appliedCoupon || undefined,
           }),
         },
       );
@@ -118,8 +158,7 @@ function CheckoutContent() {
 
       if (!orderResponse.ok || !order.orderId) {
         throw new Error(
-          order.message ||
-            "Não foi possível criar o pedido.",
+          apiErrorMessage(orderResponse.status, order, "Não foi possível criar o pedido."),
         );
       }
 
@@ -131,6 +170,12 @@ function CheckoutContent() {
         `${API}/checkout/orders/${order.orderId}/confirm`,
         {
           method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          // Prova de posse do pedido emitida na criação.
+          body: JSON.stringify({ checkoutToken: order.checkoutToken }),
         },
       );
 
@@ -138,14 +183,13 @@ function CheckoutContent() {
 
       if (!confirmResponse.ok || !result.accessUrl) {
         throw new Error(
-          result.message ||
-            "Não foi possível confirmar o pagamento.",
+          apiErrorMessage(confirmResponse.status, result, "Não foi possível confirmar o pagamento."),
         );
       }
 
-      window.location.assign(
-        `http://localhost:3000${result.accessUrl}`,
-      );
+      // URL relativa: funciona em qualquer domínio/celular,
+      // não só em localhost.
+      window.location.assign(result.accessUrl);
     } catch (err: any) {
       setError(
         err?.message ||
@@ -163,7 +207,7 @@ function CheckoutContent() {
           <div className={styles.headerInner}>
             <Link href="/" className={styles.brand}>
               <span className={styles.brandMark}>
-                <img src="/tz-mark.svg" alt="" />
+                <Image src="/tz-mark.svg" alt="" width={40} height={40} />
               </span>
               <span>TZ STORE</span>
             </Link>
@@ -186,14 +230,14 @@ function CheckoutContent() {
     );
   }
 
-  if (error && !product) {
+  if (loadError && !product) {
     return (
       <main className={styles.checkout}>
         <header className={styles.header}>
           <div className={styles.headerInner}>
             <Link href="/" className={styles.brand}>
               <span className={styles.brandMark}>
-                <img src="/tz-mark.svg" alt="" />
+                <Image src="/tz-mark.svg" alt="" width={40} height={40} />
               </span>
               <span>TZ STORE</span>
             </Link>
@@ -212,7 +256,7 @@ function CheckoutContent() {
               Não foi possível carregar esta compra.
             </h1>
 
-            <p>{error}</p>
+            <p>{loadError}</p>
 
             <Link
               href="/marketplace"
@@ -232,7 +276,7 @@ function CheckoutContent() {
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
             <span className={styles.brandMark}>
-              <img src="/tz-mark.svg" alt="" />
+              <Image src="/tz-mark.svg" alt="" width={40} height={40} />
             </span>
 
             <span>TZ STORE</span>
@@ -310,6 +354,33 @@ function CheckoutContent() {
                 </small>
               </div>
 
+              <div className={styles.field}>
+                <label htmlFor="coupon">Cupom de desconto</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    id="coupon"
+                    className={styles.input}
+                    type="text"
+                    autoComplete="off"
+                    placeholder="Ex.: PROMO20"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    disabled={buying}
+                    style={{ flex: 1, textTransform: "uppercase" }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.submit}
+                    style={{ width: "auto", paddingInline: 18 }}
+                    onClick={() => void applyCoupon()}
+                    disabled={buying || applyingCoupon || !couponInput.trim()}
+                  >
+                    {applyingCoupon ? "Aplicando..." : "Aplicar"}
+                  </button>
+                </div>
+                {couponMessage && <small role="status">{couponMessage}</small>}
+              </div>
+
               <div className={styles.method}>
                 <div>
                   <span>Método de pagamento</span>
@@ -379,20 +450,12 @@ function CheckoutContent() {
 
             <div className={styles.summaryLine} />
 
-            <div className={styles.summaryRow}>
-              <span>Produto</span>
-              <strong>{formattedPrice}</strong>
-            </div>
-
-            <div className={styles.summaryRow}>
-              <span>Pagamento</span>
-              <span>PIX</span>
-            </div>
-
-            <div className={styles.summaryTotal}>
-              <span>Total</span>
-              <strong>{formattedPrice}</strong>
-            </div>
+            <CouponSummary
+              priceCents={offer?.price ?? total ?? 0}
+              discountCents={discount}
+              totalCents={total}
+              couponCode={data?.coupon?.code}
+            />
 
             <div className={styles.summaryNote}>
               Pagamento único. O acesso será disponibilizado

@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import styles from "./Account.module.css";
+import { apiErrorMessage } from "../../lib/api-error";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL ||
@@ -63,12 +65,12 @@ export default function AccountPage() {
     getServerToken,
   );
 
+  const router = useRouter();
   const [data, setData] = useState<Access[] | null>(null);
-  const [message, setMessage] = useState(
-    token
-      ? ""
-      : "Você precisa entrar para acessar sua biblioteca.",
-  );
+  const [fetchMessage, setMessage] = useState("");
+  const message = token
+    ? fetchMessage
+    : "Você precisa entrar para acessar sua biblioteca.";
 
   const loading = Boolean(token) && data === null;
 
@@ -87,8 +89,7 @@ export default function AccountPage() {
 
         if (!response.ok) {
           throw new Error(
-            json.message ||
-              "Não foi possível carregar sua biblioteca.",
+            apiErrorMessage(response.status, json, "Não foi possível carregar sua biblioteca."),
           );
         }
 
@@ -109,7 +110,7 @@ export default function AccountPage() {
   function logout() {
     localStorage.removeItem("tz_access_token");
     window.dispatchEvent(new Event("storage"));
-    window.location.href = "/login";
+    router.push("/login");
   }
 
   return (

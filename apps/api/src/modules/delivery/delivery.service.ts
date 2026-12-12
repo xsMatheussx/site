@@ -18,6 +18,15 @@ export class DeliveryService {
     return createHash('sha256').update(token).digest('hex');
   }
 
+  // Acesso expirado (expiresAt no passado) é negado como revogado.
+  // expiresAt null = vitalício (padrão das compras atuais).
+  private isUsable(access: { status: string; expiresAt?: Date | null }) {
+    return (
+      access.status === 'ACTIVE' &&
+      (!access.expiresAt || access.expiresAt.getTime() > Date.now())
+    );
+  }
+
   private generateToken() {
     return randomBytes(32).toString('hex');
   }
@@ -54,14 +63,19 @@ export class DeliveryService {
     }
 
     if (access) {
+      // Idempotente e seguro: reconfirmar pedido pago NÃO rotaciona o
+      // token do comprador nem reativa acesso revogado/expirado
+      // (reembolso, chargeback, exclusão de conta). Só preenche o
+      // hash quando o acesso foi criado sem token (ex.: webhook).
+      if (!this.isUsable(access)) {
+        return { access, accessToken: null as string | null };
+      }
+      if (access.accessTokenHash) {
+        return { access, accessToken: null as string | null };
+      }
       access = await this.prisma.access.update({
         where: { id: access.id },
-        data: {
-          orderId,
-          accessTokenHash,
-          status: 'ACTIVE',
-          revokedAt: null,
-        },
+        data: { orderId, accessTokenHash },
       });
     } else {
       access = await this.prisma.access.create({
@@ -82,9 +96,27 @@ export class DeliveryService {
   }
 
   async mine(userId: string) {
-    const customer = await this.prisma.customer.findFirst({
+    let customer = await this.prisma.customer.findFirst({
       where: { userId },
     });
+
+    // Fallback: compra de convidado com o mesmo e-mail da conta ainda
+    // não vinculada. Só com e-mail VERIFICADO: sem isso, cadastrar
+    // conta com o e-mail de outra pessoa herdaria a biblioteca dela.
+    if (!customer) {
+      const user = await this.prisma.user.findUnique({ where: { id: userId } });
+      if (user?.emailVerifiedAt) {
+        const guest = await this.prisma.customer.findFirst({
+          where: { email: user.email, userId: null },
+        });
+        if (guest) {
+          customer = await this.prisma.customer.update({
+            where: { id: guest.id },
+            data: { userId },
+          });
+        }
+      }
+    }
 
     if (!customer) {
       return [];
@@ -94,11 +126,14 @@ export class DeliveryService {
       where: {
         customerId: customer.id,
         status: 'ACTIVE',
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
       },
+      // Nunca expor o hash do token de acesso na biblioteca.
+      omit: { accessTokenHash: true },
       include: {
         product: {
           include: {
-            files: true,
+            files: { select: { id: true, fileName: true, mimeType: true, size: true } },
             course: {
               include: {
                 modules: {
@@ -133,7 +168,7 @@ export class DeliveryService {
         customer: true,
         product: {
           include: {
-            files: true,
+            files: { select: { id: true, fileName: true, mimeType: true, size: true } },
             course: {
               include: {
                 modules: {
@@ -152,7 +187,7 @@ export class DeliveryService {
       },
     });
 
-    if (!access || access.status !== 'ACTIVE') {
+    if (!access || !this.isUsable(access)) {
       throw new ForbiddenException('Acesso negado.');
     }
 
@@ -183,7 +218,7 @@ export class DeliveryService {
       where: { accessTokenHash },
     });
 
-    if (!access || access.status !== 'ACTIVE') {
+    if (!access || !this.isUsable(access)) {
       throw new ForbiddenException('Acesso negado.');
     }
 
@@ -232,7 +267,7 @@ export class DeliveryService {
       !customer ||
       !access ||
       access.customerId !== customer.id ||
-      access.status !== 'ACTIVE'
+      !this.isUsable(access)
     ) {
       throw new ForbiddenException('Acesso negado.');
     }

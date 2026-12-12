@@ -1,0 +1,38 @@
+.section { margin-top: 28px; }
+.header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.kicker { color: #a94f3e; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.title { margin: 5px 0 0; color: #f4f2ed; font-size: 26px; letter-spacing: -.03em; }
+.description { margin: 8px 0 0; color: #92918b; font-size: 14px; line-height: 1.6; max-width: 560px; }
+.csvButton, .applyButton { min-height: 42px; padding: 0 16px; border: 1px solid #a94f3e; border-radius: 11px; background: #a94f3e; color: #fff; font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; }
+.csvButton:disabled { opacity: .6; cursor: wait; }
+.filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 16px; }
+.field { display: flex; flex-direction: column; gap: 6px; color: #92918b; font-size: 12px; font-weight: 700; }
+.field input { min-height: 42px; padding: 0 13px; border-radius: 11px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); color: inherit; font: inherit; font-size: 14px; color-scheme: dark; }
+.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.totalCard { padding: 16px; border: 1px solid rgba(255,255,255,.07); border-radius: 15px; background: #171816; display: flex; flex-direction: column; gap: 6px; }
+.totalCard span { color: #858880; font-size: 12px; }
+.totalCard strong { color: #f4f2ed; font-size: 18px; }
+.positive { color: #7fc97f !important; }
+.negative { color: #e08a7d !important; }
+.tableWrap { overflow-x: auto; border: 1px solid rgba(255,255,255,.07); border-radius: 15px; background: #171816; }
+.table { width: 100%; min-width: 640px; border-collapse: collapse; }
+.table th { padding: 14px 16px; text-align: left; background: rgba(255,255,255,.025); border-bottom: 1px solid rgba(255,255,255,.07); color: #858880; font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.table td { padding: 14px 16px; border-bottom: 1px solid rgba(255,255,255,.06); color: #d8d5ce; font-size: 13px; vertical-align: top; }
+.table tbody tr:last-child td { border-bottom: 0; }
+.dateCell { white-space: nowrap; color: #858880; }
+.lineDescription { display: block; margin-top: 3px; color: #858880; font-size: 12px; line-height: 1.5; }
+.status { display: inline-block; width: max-content; padding: 5px 8px; border-radius: 999px; background: rgba(169,79,62,.09); color: #d47763; font-size: 10px; font-weight: 800; text-transform: uppercase; white-space: nowrap; }
+.amountCell { text-align: right !important; white-space: nowrap; font-weight: 750; }
+.error { padding: 14px 16px; margin-bottom: 16px; border: 1px solid rgba(220,80,70,.25); border-radius: 11px; background: rgba(220,80,70,.08); color: #f0aaa4; }
+.loading, .empty { padding: 36px 22px; border: 1px dashed rgba(255,255,255,.1); border-radius: 15px; background: #151613; text-align: center; color: #858880; }
+@media (max-width: 640px) {
+  .section { margin-top: 22px; }
+  .title { font-size: 23px; }
+  .header { align-items: stretch; }
+  .csvButton { width: 100%; min-height: 46px; }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; }
+  .field input { width: 100%; min-height: 46px; box-sizing: border-box; }
+  .applyButton { grid-column: 1 / -1; min-height: 46px; }
+  .totals { grid-template-columns: 1fr 1fr; }
+  .table { min-width: 560px; }
+}

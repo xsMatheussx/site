@@ -1,0 +1,28 @@
+.favoriteButton{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.38);background:rgba(255,255,255,.05);color:inherit;font:inherit;font-size:13px;font-weight:650;cursor:pointer;text-decoration:none}
+.favoriteButton:hover{border-color:rgba(255,255,255,.38)}
+.favoriteButton[aria-pressed="true"]{background:rgba(255,77,109,.16);border-color:rgba(255,77,109,.55)}
+.favoriteButton[aria-disabled="true"]{opacity:.6;cursor:wait}
+.rating{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.stars{letter-spacing:1px;color:#f5c518}
+.ratingMuted{opacity:.72}
+.reviews{display:grid;gap:14px}
+.reviewCard{border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px;background:rgba(255,255,255,.03)}
+.reviewHead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.reviewComment{margin:10px 0 0;line-height:1.55;opacity:.92}
+.empty{border:1px dashed rgba(255,255,255,.2);border-radius:16px;padding:20px;line-height:1.55}
+.form{display:grid;gap:12px;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:18px;background:rgba(255,255,255,.03)}
+.starPicker{display:flex;gap:6px}
+.starButton{width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.38);background:transparent;color:inherit;font-size:22px;cursor:pointer}
+.starButton[aria-checked="true"]{color:#f5c518;border-color:rgba(245,197,24,.6);background:rgba(245,197,24,.1)}
+.textarea{min-height:96px;resize:vertical;border-radius:12px;border:1px solid rgba(255,255,255,.38);background:rgba(0,0,0,.18);color:inherit;font:inherit;padding:12px}
+.submit{min-height:46px;border:0;background:#d0aa7c;color:#171315;border-radius:12px;padding:0 18px;font:inherit;font-weight:750;cursor:pointer}
+.submit[aria-disabled="true"]{opacity:.6;cursor:wait}
+.feedback{font-size:14px;line-height:1.5}
+.adminList{display:grid;gap:12px}
+.adminRow{display:grid;gap:8px;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px;background:rgba(255,255,255,.03)}
+.adminMeta{font-size:13px;opacity:.75;line-height:1.5}
+.hiddenBadge{display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(255,77,109,.16);font-size:12px;font-weight:700}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.reviewList{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.producerReply{margin-top:12px;border-left:3px solid #d0aa7c;border-radius:0 12px 12px 0;background:rgba(208,170,124,.08);padding:12px 14px}
+.select{min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.38);background:rgba(0,0,0,.18);color:inherit;font:inherit;padding:0 12px;width:100%}

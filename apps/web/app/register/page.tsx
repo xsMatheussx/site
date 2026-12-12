@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import styles from "./Register.module.css";
+import { apiErrorMessage } from "../../lib/api-error";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -14,6 +15,8 @@ export default function RegisterPage() {
     password: "",
   });
 
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -30,13 +33,13 @@ export default function RegisterPage() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, acceptedTerms, marketingConsent }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        setMessage(data.message || "Erro no cadastro.");
+        setMessage(apiErrorMessage(response.status, data, "Erro no cadastro."));
         return;
       }
 
@@ -157,11 +160,38 @@ export default function RegisterPage() {
               />
             </div>
 
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13.5, lineHeight: 1.5 }}>
+              <input
+                type="checkbox"
+                required
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                disabled={loading}
+                style={{ marginTop: 3, width: 18, height: 18, flexShrink: 0 }}
+              />
+              <span>
+                Li e aceito os{" "}
+                <Link href="/termos" target="_blank">Termos de Uso</Link> e a{" "}
+                <Link href="/privacidade" target="_blank">Política de Privacidade</Link>.
+              </span>
+            </label>
+
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13.5, lineHeight: 1.5 }}>
+              <input
+                type="checkbox"
+                checked={marketingConsent}
+                onChange={(e) => setMarketingConsent(e.target.checked)}
+                disabled={loading}
+                style={{ marginTop: 3, width: 18, height: 18, flexShrink: 0 }}
+              />
+              <span>Quero receber novidades e ofertas por e-mail (opcional).</span>
+            </label>
+
             <div className={styles.actions}>
               <button
                 className={styles.submit}
                 type="submit"
-                disabled={loading}
+                disabled={loading || !acceptedTerms}
               >
                 {loading && (
                   <span className={styles.spinner} />

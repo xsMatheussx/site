@@ -2,8 +2,14 @@
 
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { PublicHeader } from "../../components/SiteShell";
 import styles from "./Product.module.css";
+import FavoriteButton, { RatingStars } from "../../components/FavoriteButton";
+import ProductReviews from "../../components/ProductReviews";
+import { useStoredToken } from "../../components/useStoredToken";
+import { apiErrorMessage } from "../../../lib/api-error";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -17,11 +23,13 @@ type Offer = {
 
 type Product = {
   id: string;
+  rating?: { average: number | null; count: number };
   name: string;
   slug: string;
   description?: string | null;
   category?: string | null;
   type?: string | null;
+  producer?: { id: string; name: string } | null;
 };
 
 type Quote = {
@@ -48,14 +56,27 @@ function typeLabel(type?: string | null) {
   }
 }
 
-export default function ProductPage({
+function ProductContent({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = use(params);
+  const ref = useSearchParams().get("ref") || "";
+
+  // Registra o clique do link de afiliado uma vez por visita.
+  useEffect(() => {
+    if (!ref) return;
+    fetch(`${API}/affiliates/click`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: ref }),
+    }).catch(() => {});
+  }, [ref]);
 
   const [data, setData] = useState<Quote | null>(null);
+  const token = useStoredToken();
+  const [isFavorite, setIsFavorite] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -68,7 +89,7 @@ export default function ProductPage({
 
         if (!response.ok) {
           throw new Error(
-            result?.message || "Produto não encontrado.",
+            apiErrorMessage(response.status, result, "Produto não encontrado."),
           );
         }
 
@@ -97,6 +118,20 @@ export default function ProductPage({
       active = false;
     };
   }, [slug]);
+
+  useEffect(() => {
+    if (!token || !data?.product?.id) return;
+    let active = true;
+    fetch(`${API}/favorites/ids`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((result) => {
+        if (active && Array.isArray(result?.productIds)) {
+          setIsFavorite(result.productIds.includes(data.product?.id));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [token, data?.product?.id]);
 
   const product = data?.product;
   const offer = data?.offer;
@@ -209,6 +244,17 @@ export default function ProductPage({
 
             <h1 className={styles.title}>{product.name}</h1>
 
+            <RatingStars average={product.rating?.average} count={product.rating?.count} />
+
+            {product.producer ? (
+              <p>
+                Por{" "}
+                <Link href={`/produtor/${encodeURIComponent(product.producer.id)}`}>
+                  {product.producer.name}
+                </Link>
+              </p>
+            ) : null}
+
             <p className={styles.description}>{description}</p>
 
             <div className={styles.divider} />
@@ -229,6 +275,11 @@ export default function ProductPage({
                   </div>
                 ))}
               </div>
+            </section>
+
+            <section className={styles.section}>
+              <h2 className={styles.sectionTitle}>Avaliações de compradores</h2>
+              <ProductReviews productId={product.id} />
             </section>
 
             <section className={styles.section}>
@@ -290,7 +341,7 @@ export default function ProductPage({
               className={styles.buyButton}
               href={`/checkout?slug=${encodeURIComponent(
                 product.slug,
-              )}`}
+              )}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`}
             >
               Comprar agora
             </Link>
@@ -298,6 +349,10 @@ export default function ProductPage({
             <p className={styles.buyNote}>
               Você será direcionado ao checkout da TZ Store.
             </p>
+
+            <div style={{ marginTop: 14 }}>
+              <FavoriteButton productId={product.id} productName={product.name} favorite={isFavorite} onChange={setIsFavorite} />
+            </div>
           </aside>
         </div>
       </div>
@@ -309,5 +364,13 @@ export default function ProductPage({
         </div>
       </footer>
     </main>
+  );
+}
+
+export default function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
+  return (
+    <Suspense>
+      <ProductContent params={params} />
+    </Suspense>
   );
 }

@@ -1,0 +1,29 @@
+/* Acessibilidade (camada aditiva; não altera o layout desktop).
+   Restaura foco visível para navegação por teclado, que camadas
+   anteriores removiam com outline:none, e respeita reduced-motion. */
+:focus-visible {
+  outline: 2px solid #d0aa7c !important;
+  outline-offset: 2px !important;
+}
+img { max-width: 100%; height: auto; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+.tz-skip-link{position:absolute;left:-9999px;top:0;z-index:100;padding:10px 16px;background:#eee7df;color:#171315;border-radius:0 0 12px 0;font-weight:700}
+.tz-skip-link:focus{left:0}
+/* Contraste AA para texto pequeno: --muted-2 original (#636b74) tinha
+   3,65:1 sobre o fundo escuro; #98a2ab tem ~7,4:1. Só a variável muda. */
+:root { --muted-2: #98a2ab !important; }
+/* Alvo de toque/teclado mínimo nos painéis sem redesenhar: botões e
+   links de navegação ganham altura mínima confortável. */
+@media (pointer: coarse) {
+  button, [role="button"] { min-height: 44px; min-width: 44px; }
+}
+/* Skip-link: o foco vai de verdade para o conteúdo (tabIndex=-1 no alvo),
+   sem desenhar contorno na página inteira. */
+#conteudo:focus{outline:none !important}

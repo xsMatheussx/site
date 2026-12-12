@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { PaymentAccountStatus, UserRole } from '@prisma/client';
+import { UserRole } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../database/prisma.service';
 
@@ -12,10 +12,15 @@ export class UsersService {
     const exists = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (exists) throw new ConflictException('E-mail já cadastrado.');
     const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
-    return this.prisma.user.create({
+    const user = await this.prisma.user.create({
       data: { email: normalizedEmail, passwordHash, roles, name: name.trim() },
       include: { profile: true },
     });
+    // NÃO vincular compras de convidado aqui: o e-mail ainda não foi
+    // verificado e vincular permitiria herdar a biblioteca de outra
+    // pessoa só cadastrando conta com o e-mail dela. O vínculo
+    // acontece em delivery.mine/checkout após a verificação.
+    return user;
   }
 
   async findByEmail(email: string) {
@@ -32,14 +37,21 @@ export class UsersService {
 
   async addRole(userId: string, role: UserRole) {
     const user = await this.findById(userId);
-    if (user.roles.includes(role)) return user;
-    return this.prisma.user.update({ where: { id: userId }, data: { roles: { push: role } }, include: { profile: true } });
-  }
-
-  async savePaymentAccount(userId: string, provider: string, externalRecipientId: string, status: string = 'PENDING') {
-    const user = await this.findById(userId);
-    if (!user.roles.includes(UserRole.PRODUCER)) throw new ConflictException('Usuário precisa estar habilitado como produtor.');
-    return this.prisma.paymentAccount.upsert({ where: { userId }, create: { userId, provider, externalRecipientId, status: status as PaymentAccountStatus }, update: { provider, externalRecipientId, status: status as PaymentAccountStatus } });
+    // Select explícito: nunca devolver segredos (passwordHash,
+    // totpSecret) nem campos internos da conta.
+    const select = {
+      id: true, email: true, name: true, status: true, roles: true,
+      emailVerifiedAt: true, createdAt: true,
+      profile: { select: { name: true, bio: true, avatarUrl: true } },
+    } as const;
+    if (user.roles.includes(role)) {
+      return this.prisma.user.findUnique({ where: { id: userId }, select });
+    }
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { roles: { push: role } },
+      select,
+    });
   }
 
   async close() { await this.prisma.$disconnect(); }

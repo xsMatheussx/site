@@ -7,5 +7,5 @@ export default function AdminSectionPage({
   params,
 }: { params: Promise<{ section: string }> }) {
   const { section } = use(params);
-  return <SectionView area="admin" section={section} />;
+  return <SectionView key={section} area="admin" section={section} />;
 }

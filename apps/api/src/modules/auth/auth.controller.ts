@@ -22,19 +22,56 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Response) {
-    const result = await this.auth.register(dto.email, dto.password, dto.name);
+  async register(@Body() dto: RegisterDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.register(dto.email, dto.password, dto.name, {
+      marketingConsent: dto.marketingConsent,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
     this.setRefreshCookie(res, result.refreshToken);
-    return { accessToken: result.accessToken, user: result.user };
+    return {
+      accessToken: result.accessToken,
+      user: result.user,
+      // Só presente com EXPOSE_DEV_TOKENS=true fora de produção.
+      verificationToken: (result as any).verificationToken,
+    };
   }
 
   @Public()
   @HttpCode(HttpStatus.OK)
   @Post('login')
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
-    const result = await this.auth.login(dto.email, dto.password);
+    const result: any = await this.auth.login(dto.email, dto.password);
+    if (result.requires2fa || result.requires2faSetup) return result;
     this.setRefreshCookie(res, result.refreshToken);
     return { accessToken: result.accessToken, user: result.user };
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Post('login/2fa')
+  async loginTwoFactor(@Body() b: any, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.loginTwoFactor(String(b?.challengeToken ?? ''), String(b?.code ?? ''));
+    this.setRefreshCookie(res, result.refreshToken);
+    return { accessToken: result.accessToken, user: result.user };
+  }
+
+  // Setup restrito de 2FA do admin (ADMIN_2FA_REQUIRED): o setupToken
+  // do login só serve para estas duas rotas, sem sessão plena.
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Post('2fa-setup/start')
+  async setupTwoFactor(@Body() b: any) {
+    return this.auth.setupTwoFactorForAdmin(String(b?.setupToken ?? ''), String(b?.password ?? ''));
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Post('2fa-setup/enable')
+  async enableTwoFactor(@Body() b: any, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.enableTwoFactorForAdmin(String(b?.setupToken ?? ''), String(b?.code ?? ''));
+    this.setRefreshCookie(res, result.refreshToken);
+    return { accessToken: result.accessToken, user: result.user, recoveryCodes: result.recoveryCodes };
   }
 
   @Public()

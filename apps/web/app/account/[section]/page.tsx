@@ -7,5 +7,5 @@ export default function AccountSectionPage({
   params,
 }: { params: Promise<{ section: string }> }) {
   const { section } = use(params);
-  return <SectionView area="buyer" section={section} />;
+  return <SectionView key={section} area="buyer" section={section} />;
 }

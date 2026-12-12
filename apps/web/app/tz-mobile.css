@@ -1,0 +1,63 @@
+/*
+ * TZ Store — ajustes mobile (iPhone e telas estreitas).
+ *
+ * Camada ADITIVA: tudo aqui vive dentro de @media (max-width: 640px),
+ * então o layout desktop permanece exatamente como estava.
+ * Importada por último em app/layout.tsx para vencer empates de cascata
+ * apenas dentro do breakpoint mobile.
+ */
+@media (max-width: 640px) {
+  /* iOS Safari dá zoom automático ao focar campo com fonte < 16px. */
+  /* !important só aqui dentro: os CSS legados têm seletores mais
+     específicos e venciam a camada mobile no empate. */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Alvos de toque confortáveis (recomendação Apple: ~44px). */
+  button,
+  [role="button"] {
+    min-height: 44px !important;
+  }
+
+  header a,
+  footer a,
+  nav a,
+  .public-nav a,
+  .shell-actions a,
+  .site-header a {
+    display: inline-flex !important;
+    align-items: center;
+    min-height: 44px !important;
+  }
+
+  /* Nunca deixar a página rolar na horizontal no celular. */
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  /* Mídia e tabelas nunca estouram a largura da tela. */
+  img,
+  video,
+  svg {
+    max-width: 100%;
+  }
+
+  table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Respeita o notch/home indicator do iPhone em barras fixas. */
+  .site-header {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  body {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}

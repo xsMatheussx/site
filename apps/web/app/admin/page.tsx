@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import styles from "./Admin.module.css";
+import PaginationControls from "../components/PaginationControls";
+import AdminMetrics from "../components/AdminMetrics";
+import { apiErrorMessage } from "../../lib/api-error";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL ||
@@ -21,6 +24,13 @@ function getServerToken() {
   return "";
 }
 
+type PageMeta = { page: number; limit: number; total: number; pages: number };
+const emptyMeta: PageMeta = { page: 1, limit: 20, total: 0, pages: 1 };
+function unpack<T>(json: unknown): { data: T[]; meta: PageMeta } {
+  const body = json as { data?: T[]; meta?: PageMeta };
+  return { data: Array.isArray(body?.data) ? body.data : [], meta: body?.meta ?? emptyMeta };
+}
+
 type DashboardData = {
   users: number;
   products: number;
@@ -28,6 +38,57 @@ type DashboardData = {
   sales: number;
   commissionTotal: number;
 };
+
+type AdminUser = {
+  id: string;
+  name?: string | null;
+  email: string;
+  status?: string;
+  roles?: string[];
+  createdAt?: string;
+};
+
+type AdminOrder = {
+  id: string;
+  status?: string;
+  total?: number;
+  couponCode?: string | null;
+  createdAt?: string;
+  customer?: { name?: string | null; email?: string } | null;
+  product?: { name?: string; slug?: string } | null;
+};
+
+const statusLabels: Record<string, string> = {
+  PUBLISHED: "Publicado",
+  DRAFT: "Rascunho",
+  ARCHIVED: "Arquivado",
+  ACTIVE: "Ativo",
+  INACTIVE: "Inativo",
+  PENDING: "Pendente",
+  PAID: "Pago",
+  CANCELED: "Cancelado",
+  CANCELLED: "Cancelado",
+  REFUNDED: "Reembolsado",
+  APPROVED: "Aprovado",
+  AVAILABLE: "Disponível",
+};
+
+function statusLabel(status?: string) {
+  if (!status) return "—";
+  return statusLabels[status.toUpperCase()] || status;
+}
+
+const searchInputStyle = {
+  flex: "1 1 260px",
+  minHeight: 42,
+  padding: "0 13px",
+  borderRadius: 11,
+  border: "1px solid rgba(255,255,255,.14)",
+  background: "rgba(255,255,255,.04)",
+  color: "inherit",
+  font: "inherit",
+  fontSize: 13,
+} as const;
 
 type Product = {
   id: string;
@@ -73,21 +134,28 @@ export default function AdminPage() {
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
-  const [message, setMessage] = useState(
-    token ? "" : "Faça login para acessar o painel.",
-  );
-  const [loading, setLoading] = useState(Boolean(token));
+  const [fetchMessage, setMessage] = useState("");
+  const [loadedToken, setLoadedToken] = useState<string | null>(null);
+  const message = token ? fetchMessage : "Faça login para acessar o painel.";
+  const loading = Boolean(token) && loadedToken !== token;
   const [productsLoading, setProductsLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [ordersSearch, setOrdersSearch] = useState("");
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [usersSearch, setUsersSearch] = useState("");
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [productsPage, setProductsPage] = useState(1);
+  const [productsMeta, setProductsMeta] = useState<PageMeta>(emptyMeta);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersMeta, setOrdersMeta] = useState<PageMeta>(emptyMeta);
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersMeta, setUsersMeta] = useState<PageMeta>(emptyMeta);
 
   useEffect(() => {
-    if (!token) {
-      setLoading(false);
-      setProducts([]);
-      return;
-    }
-
-    setLoading(true);
-    setMessage("");
+    if (!token) return;
+    let active = true;
 
     Promise.all([
       fetch(`${API}/admin/dashboard`, {
@@ -99,8 +167,7 @@ export default function AdminPage() {
 
         if (!response.ok) {
           throw new Error(
-            json.message ||
-              "Não foi possível carregar o painel.",
+            apiErrorMessage(response.status, json, "Não foi possível carregar o painel."),
           );
         }
 
@@ -116,31 +183,138 @@ export default function AdminPage() {
 
         if (!response.ok) {
           throw new Error(
-            json.message ||
-              "Não foi possível carregar os produtos.",
+            apiErrorMessage(response.status, json, "Não foi possível carregar os produtos."),
           );
         }
 
-        return Array.isArray(json) ? (json as Product[]) : [];
+        return unpack<Product>(json);
+      }),
+
+      fetch(`${API}/admin/orders`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }).then(async (response) => {
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(apiErrorMessage(response.status, json, "Não foi possível carregar os pedidos."));
+        }
+        return unpack<AdminOrder>(json);
+      }),
+
+      fetch(`${API}/admin/users`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }).then(async (response) => {
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(apiErrorMessage(response.status, json, "Não foi possível carregar os usuários."));
+        }
+        return unpack<AdminUser>(json);
       }),
     ])
-      .then(([dashboard, productList]) => {
+      .then(([dashboard, productList, orderList, userList]) => {
+        if (!active) return;
+        setMessage("");
         setData(dashboard);
-        setProducts(productList);
+        setProducts(productList.data); setProductsMeta(productList.meta);
+        setOrders(orderList.data); setOrdersMeta(orderList.meta);
+        setUsers(userList.data); setUsersMeta(userList.meta);
       })
       .catch((err) => {
+        if (!active) return;
         setMessage(
           err?.message ||
             "Não foi possível carregar o painel.",
         );
         setData(null);
         setProducts([]);
+        setOrders([]);
+        setUsers([]);
       })
       .finally(() => {
-        setLoading(false);
-        setProductsLoading(false);
+        if (active) {
+          setLoadedToken(token);
+          setProductsLoading(false);
+        }
       });
+    return () => { active = false; };
   }, [token]);
+
+  useEffect(() => {
+    if (!token || !data) return;
+    const timer = setTimeout(() => {
+      setProductsLoading(true);
+      const params = new URLSearchParams({ page: String(productsPage), limit: "20" }); if (search.trim()) params.set("q", search.trim()); const qs = `?${params}`;
+      fetch(`${API}/admin/products${qs}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then(async (response) => {
+          const json = await response.json();
+          if (response.ok) { const result = unpack(json); setProducts(result.data as never); setProductsMeta(result.meta); }
+        })
+        .catch(() => {})
+        .finally(() => setProductsLoading(false));
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, token, productsPage]);
+
+  useEffect(() => {
+    if (!token || !data) return;
+    const timer = setTimeout(() => {
+      setOrdersLoading(true);
+      const params = new URLSearchParams({ page: String(ordersPage), limit: "20" }); if (ordersSearch.trim()) params.set("q", ordersSearch.trim()); const qs = `?${params}`;
+      fetch(`${API}/admin/orders${qs}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then(async (response) => {
+          const json = await response.json();
+          if (response.ok) { const result = unpack(json); setOrders(result.data as never); setOrdersMeta(result.meta); }
+          else setMessage(apiErrorMessage(response.status, json, "Não foi possível buscar os pedidos."));
+        })
+        .catch(() => setMessage("Não foi possível buscar os pedidos. Tente novamente."))
+        .finally(() => setOrdersLoading(false));
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ordersSearch, token, ordersPage]);
+
+  useEffect(() => {
+    if (!token || !data) return;
+    const timer = setTimeout(() => {
+      setUsersLoading(true);
+      const params = new URLSearchParams({ page: String(usersPage), limit: "20" }); if (usersSearch.trim()) params.set("q", usersSearch.trim()); const qs = `?${params}`;
+      fetch(`${API}/admin/users${qs}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then(async (response) => {
+          const json = await response.json();
+          if (response.ok) { const result = unpack(json); setUsers(result.data as never); setUsersMeta(result.meta); }
+          else setMessage(apiErrorMessage(response.status, json, "Não foi possível buscar os usuários."));
+        })
+        .catch(() => setMessage("Não foi possível buscar os usuários. Tente novamente."))
+        .finally(() => setUsersLoading(false));
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usersSearch, token, usersPage]);
+
+  async function downloadOrdersCsv() {
+    if (!token) return;
+    try {
+      const response = await fetch(`${API}/reports/admin/orders.csv`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Não foi possível exportar os pedidos.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "tz-pedidos-admin.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setMessage(err?.message || "Erro ao exportar os pedidos.");
+    }
+  }
 
   const stats = data
     ? [
@@ -267,6 +441,8 @@ export default function AdminPage() {
               ))}
             </div>
 
+            <AdminMetrics token={token} />
+
             <section className={styles.productsSection}>
               <div className={styles.productsHeader}>
                 <div>
@@ -280,8 +456,21 @@ export default function AdminPage() {
                 </div>
 
                 <span className={styles.productCount}>
-                  {formatNumber(products.length)}
+                  {formatNumber(productsMeta.total)}
                 </span>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }}>
+                <input
+                  value={search}
+                  onChange={(event) => { setSearch(event.target.value); setProductsPage(1); }}
+                  placeholder="Buscar produto, slug, categoria ou e-mail do produtor"
+                  aria-label="Buscar produtos"
+                  style={searchInputStyle}
+                />
+                <button type="button" className={styles.button} onClick={() => void downloadOrdersCsv()}>
+                  Exportar pedidos (CSV)
+                </button>
               </div>
 
               {productsLoading ? (
@@ -290,7 +479,7 @@ export default function AdminPage() {
                 </div>
               ) : products.length === 0 ? (
                 <div className={styles.productsEmpty}>
-                  Nenhum produto cadastrado.
+                  {search ? "Nenhum produto encontrado para essa busca." : "Nenhum produto cadastrado."}
                 </div>
               ) : (
                 <div className={styles.productsTable}>
@@ -336,7 +525,7 @@ export default function AdminPage() {
                             : styles.statusNeutral
                         }`}
                       >
-                        {product.status || "—"}
+                        {statusLabel(product.status)}
                       </span>
 
                       <span
@@ -350,6 +539,112 @@ export default function AdminPage() {
                   ))}
                 </div>
               )}
+              <PaginationControls label="produtos" page={productsMeta.page} pages={productsMeta.pages} total={productsMeta.total} onPage={setProductsPage} />
+            </section>
+
+            <section className={styles.productsSection}>
+              <div className={styles.productsHeader}>
+                <div>
+                  <div className={styles.sectionKicker}>Vendas</div>
+                  <h2 className={styles.sectionTitle}>Pedidos</h2>
+                </div>
+                <span className={styles.productCount}>{formatNumber(ordersMeta.total)}</span>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }}>
+                <input
+                  value={ordersSearch}
+                  onChange={(event) => { setOrdersSearch(event.target.value); setOrdersPage(1); }}
+                  placeholder="Buscar por pedido, cupom, comprador, e-mail ou produto"
+                  aria-label="Buscar pedidos"
+                  style={searchInputStyle}
+                />
+              </div>
+              {ordersLoading ? (
+                <div className={styles.productsEmpty}>Carregando pedidos...</div>
+              ) : orders.length === 0 ? (
+                <div className={styles.productsEmpty}>
+                  {ordersSearch ? "Nenhum pedido encontrado para essa busca." : "Nenhum pedido registrado ainda."}
+                </div>
+              ) : (
+                <div className={styles.productsTable}>
+                  <div className={styles.productsTableHead}>
+                    <span>Produto</span>
+                    <span>Comprador</span>
+                    <span>Status</span>
+                    <span>Total</span>
+                  </div>
+                  {orders.map((order) => (
+                    <div className={styles.productsRow} key={order.id}>
+                      <div>
+                        <strong className={styles.productName}>{order.product?.name || "Produto removido"}</strong>
+                        <span className={styles.productMeta}>
+                          {order.couponCode ? `Cupom ${order.couponCode}` : "Sem cupom"}
+                        </span>
+                      </div>
+                      <span className={styles.productMeta}>
+                        {order.customer?.name || "—"}
+                        {order.customer?.email ? ` · ${order.customer.email}` : ""}
+                      </span>
+                      <span className={`${styles.status} ${order.status === "PAID" ? styles.statusPositive : styles.statusNeutral}`}>
+                        {statusLabel(order.status)}
+                      </span>
+                      <span className={styles.productMeta}>{formatMoney(order.total || 0)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <PaginationControls label="pedidos" page={ordersMeta.page} pages={ordersMeta.pages} total={ordersMeta.total} onPage={setOrdersPage} />
+            </section>
+
+            <section className={styles.productsSection}>
+              <div className={styles.productsHeader}>
+                <div>
+                  <div className={styles.sectionKicker}>Contas</div>
+                  <h2 className={styles.sectionTitle}>Usuários</h2>
+                </div>
+                <span className={styles.productCount}>{formatNumber(usersMeta.total)}</span>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }}>
+                <input
+                  value={usersSearch}
+                  onChange={(event) => { setUsersSearch(event.target.value); setUsersPage(1); }}
+                  placeholder="Buscar por nome ou e-mail"
+                  aria-label="Buscar usuários"
+                  style={searchInputStyle}
+                />
+              </div>
+              {usersLoading ? (
+                <div className={styles.productsEmpty}>Carregando usuários...</div>
+              ) : users.length === 0 ? (
+                <div className={styles.productsEmpty}>
+                  {usersSearch ? "Nenhum usuário encontrado para essa busca." : "Nenhum usuário cadastrado ainda."}
+                </div>
+              ) : (
+                <div className={styles.productsTable}>
+                  <div className={styles.productsTableHead}>
+                    <span>Usuário</span>
+                    <span>Perfis</span>
+                    <span>Status</span>
+                    <span>Cadastro</span>
+                  </div>
+                  {users.map((user) => (
+                    <div className={styles.productsRow} key={user.id}>
+                      <div>
+                        <strong className={styles.productName}>{user.name || "Sem nome"}</strong>
+                        <span className={styles.productMeta}>{user.email}</span>
+                      </div>
+                      <span className={styles.productMeta}>{(user.roles || []).join(", ") || "—"}</span>
+                      <span className={`${styles.status} ${user.status === "ACTIVE" ? styles.statusPositive : styles.statusNeutral}`}>
+                        {statusLabel(user.status)}
+                      </span>
+                      <span className={styles.productMeta}>
+                        {user.createdAt ? new Intl.DateTimeFormat("pt-BR").format(new Date(user.createdAt)) : "—"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <PaginationControls label="usuários" page={usersMeta.page} pages={usersMeta.pages} total={usersMeta.total} onPage={setUsersPage} />
             </section>
           </>
         ) : null}

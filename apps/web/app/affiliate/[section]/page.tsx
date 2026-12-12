@@ -7,5 +7,5 @@ export default function AffiliateSectionPage({
   params,
 }: { params: Promise<{ section: string }> }) {
   const { section } = use(params);
-  return <SectionView area="affiliate" section={section} />;
+  return <SectionView key={section} area="affiliate" section={section} />;
 }

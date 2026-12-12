@@ -5,6 +5,9 @@ import { PrismaService } from '../../database/prisma.service';
 import { PagarmeProvider } from './providers/pagarme.provider';
 import { MockPaymentProvider } from './providers/mock.provider';
 import { SplitRule } from './providers/payment-provider.interface';
+import { commissionAvailableAt } from '../../common/commission';
+import { NotificationsService, brl } from '../notifications/notifications.service';
+import { MailService } from '../mail/mail.service';
 
 @Injectable()
 export class PaymentsService {
@@ -13,12 +16,44 @@ export class PaymentsService {
     private readonly config: ConfigService,
     private readonly pagarme: PagarmeProvider,
     private readonly mock: MockPaymentProvider,
+    private readonly notifications: NotificationsService,
+    private readonly mail: MailService,
   ) {}
 
   provider() {
     return this.config.get('PAYMENT_PROVIDER', 'mock') === 'pagarme'
       ? this.pagarme
       : this.mock;
+  }
+
+  /**
+   * Reembolso/chargeback cancela a comissão ainda não paga. Se ela estava
+   * reservada num saque aberto, o valor do saque é reduzido (e o saque é
+   * cancelado se zerar). Comissão já PAID não é revertida automaticamente:
+   * fica registrada para acerto manual do admin.
+   */
+  private async cancelCommissionForOrder(tx: any, orderId: string) {
+    const commission = await tx.commission.findUnique({ where: { orderId } });
+    if (!commission || commission.status === 'PAID' || commission.status === 'CANCELED') return;
+    const payoutRequestId = commission.payoutRequestId;
+    await tx.commission.update({
+      where: { id: commission.id },
+      data: { status: 'CANCELED', payoutRequestId: null, reservedAmount: null },
+    });
+    if (payoutRequestId) {
+      const payout = await tx.payoutRequest.findUnique({ where: { id: payoutRequestId } });
+      if (payout && (payout.status === 'REQUESTED' || payout.status === 'APPROVED')) {
+        const amount = Math.max(0, payout.amount - (commission.reservedAmount ?? commission.amount));
+        await tx.payoutRequest.update({
+          where: { id: payout.id },
+          data: {
+            amount,
+            status: amount === 0 ? 'CANCELED' : payout.status,
+            adminNote: 'Valor ajustado: comissão cancelada por reembolso/chargeback.',
+          },
+        });
+      }
+    }
   }
 
   async onboardRecipient(
@@ -187,6 +222,12 @@ export class PaymentsService {
     };
   }
 
+  /** Resposta pública do pagamento: nunca rawResponse/providerPaymentId. */
+  private publicPayment<T extends Record<string, any>>(payment: T) {
+    const { rawResponse: _raw, providerPaymentId: _pid, ...rest } = payment as any;
+    return rest;
+  }
+
   async createForOrder(
     orderId: string,
     paymentMethod: 'pix' | 'credit_card',
@@ -230,12 +271,18 @@ export class PaymentsService {
       'PAGARME_PLATFORM_RECIPIENT_ID',
     );
 
-    if (producerAccount?.externalRecipientId) {
+    if (producerAccount?.externalRecipientId && producerAccount.status === 'ACTIVE') {
       const program =
         order.product.affiliatePrograms[0];
 
+      const linkValid =
+        order.affiliateLink?.status === 'ACTIVE' &&
+        order.affiliateLink?.productId === order.productId &&
+        order.affiliateLink?.affiliate?.status === 'ACTIVE' &&
+        order.affiliateLink?.affiliate?.userId !== order.product.producerId &&
+        order.affiliateLink?.affiliate?.userId !== order.customer.userId;
       const commission =
-        program && order.affiliateLink
+        program?.enabled && program?.active && linkValid
           ? this.calculateCommission(
               order.total,
               program.commissionType,
@@ -274,7 +321,8 @@ export class PaymentsService {
           });
 
         if (
-          affiliateAccount?.externalRecipientId
+          affiliateAccount?.externalRecipientId &&
+          affiliateAccount.status === 'ACTIVE'
         ) {
           split.push({
             recipientId:
@@ -312,7 +360,7 @@ export class PaymentsService {
         },
       });
 
-    return this.prisma.payment.upsert({
+    const payment = await this.prisma.payment.upsert({
       where: { orderId },
       create: {
         orderId,
@@ -331,6 +379,10 @@ export class PaymentsService {
         amount: order.total,
       },
     });
+    return {
+      ...this.publicPayment(payment),
+      pix: (result as any).pix ?? (result as any).qrCode ?? undefined,
+    };
   }
 
   calculateCommission(
@@ -363,7 +415,7 @@ export class PaymentsService {
     }
 
     if (payment.status === PaymentStatus.PAID) {
-      return payment;
+      return this.publicPayment(payment);
     }
 
     const provider = this.provider();
@@ -381,23 +433,23 @@ export class PaymentsService {
         ).toLowerCase(),
       )
     ) {
-      return this.prisma.payment.update({
+      return this.publicPayment(await this.prisma.payment.update({
         where: { id: payment.id },
         data: {
           status: PaymentStatus.PAID,
           paidAt: new Date(),
         },
-      });
+      }));
     }
 
     if (this.config.get('PAYMENT_PROVIDER', 'mock') === 'mock') {
-      return this.prisma.payment.update({
+      return this.publicPayment(await this.prisma.payment.update({
         where: { id: payment.id },
         data: {
           status: PaymentStatus.PAID,
           paidAt: new Date(),
         },
-      });
+      }));
     }
 
     throw new BadRequestException(
@@ -411,6 +463,11 @@ export class PaymentsService {
     signature: string | undefined,
     payload: any,
   ) {
+    // Provider desconhecido não cai no mock: rejeita sem gravar nada.
+    const configured = this.config.get('PAYMENT_PROVIDER', 'mock');
+    if (providerName !== configured) {
+      throw new BadRequestException('Provider de webhook desconhecido.');
+    }
     const provider =
       providerName === 'pagarme'
         ? this.pagarme
@@ -559,6 +616,7 @@ export class PaymentsService {
           'canceled',
         ].includes(normalized);
 
+        const newSaleEmailRef: { current: { orderId: string; producerId: string; productName: string; amount: number } | null } = { current: null };
         await this.prisma.$transaction(
           async (tx) => {
             if (paid) {
@@ -608,6 +666,11 @@ export class PaymentsService {
                     )?.affiliateId
                   : undefined;
 
+              const existingSale = await tx.sale.findUnique({
+                where: { orderId: order.id },
+                select: { id: true },
+              });
+
               const sale =
                 await tx.sale.upsert({
                   where: {
@@ -644,8 +707,21 @@ export class PaymentsService {
                     },
                   );
 
+                const webhookLink = order.affiliateLinkId
+                  ? await tx.affiliateLink.findUnique({
+                      where: { id: order.affiliateLinkId },
+                      include: { affiliate: { select: { userId: true, status: true } } },
+                    })
+                  : null;
+                const webhookLinkValid =
+                  webhookLink?.status === 'ACTIVE' &&
+                  webhookLink?.productId === order.productId &&
+                  webhookLink?.affiliate?.status === 'ACTIVE' &&
+                  webhookLink?.affiliate?.userId !== product.producerId;
                 if (
-                  program &&
+                  program?.enabled &&
+                  program?.active &&
+                  webhookLinkValid &&
                   !(await tx.commission.findUnique(
                     {
                       where: {
@@ -680,28 +756,58 @@ export class PaymentsService {
                         amount,
                         status:
                           'PENDING',
+                        availableAt:
+                          commissionAvailableAt(),
                       },
                     });
                   }
                 }
               }
 
-              await tx.access.upsert({
-                where: {
-                  orderId: order.id,
-                },
-                create: {
-                  orderId: order.id,
-                  customerId:
-                    order.customerId,
-                  productId:
-                    order.productId,
-                },
-                update: {
-                  status:
-                    'ACTIVE',
-                },
+              if (!existingSale && order.couponId) {
+                await tx.coupon.update({
+                  where: { id: order.couponId },
+                  data: { usedCount: { increment: 1 } },
+                });
+              }
+              if (!existingSale) {
+                newSaleEmailRef.current = { orderId: order.id, producerId: product.producerId, productName: product.name, amount: order.total };
+                await this.notifications.notify(tx, {
+                  userId: product.producerId,
+                  type: 'sale.created',
+                  title: 'Nova venda',
+                  message: `Você vendeu "${product.name}" por ${brl(order.total)}.`,
+                  link: '/producer/orders',
+                  metadata: { saleId: sale.id, orderId: order.id, amount: order.total },
+                });
+              }
+
+              // Cria se não existir; nunca reativa acesso revogado/
+              // expirado num webhook repetido ou tardio.
+              const existingAccess = await tx.access.findUnique({
+                where: { orderId: order.id },
+                select: { id: true },
               });
+              if (!existingAccess) {
+                const byCustomer = await tx.access.findUnique({
+                  where: {
+                    customerId_productId: {
+                      customerId: order.customerId,
+                      productId: order.productId,
+                    },
+                  },
+                  select: { id: true },
+                });
+                if (!byCustomer) {
+                  await tx.access.create({
+                    data: {
+                      orderId: order.id,
+                      customerId: order.customerId,
+                      productId: order.productId,
+                    },
+                  });
+                }
+              }
             } else if (chargeback) {
               await tx.payment.update({
                 where: {
@@ -733,6 +839,11 @@ export class PaymentsService {
                     'REVOKED',
                 },
               });
+
+              await this.cancelCommissionForOrder(
+                tx,
+                payment.orderId,
+              );
 
               await tx.dispute.upsert({
                 where: {
@@ -787,6 +898,7 @@ export class PaymentsService {
                     'REVOKED',
                 },
               });
+            await this.cancelCommissionForOrder(tx, payment.orderId);
             } else if (failed) {
               await tx.payment.update({
                 where: {
@@ -812,6 +924,18 @@ export class PaymentsService {
             });
           },
         );
+        const newSaleEmail = newSaleEmailRef.current;
+        if (newSaleEmail) {
+          // E-mail de venda nova ao produtor, fora da transação e só
+          // na criação da venda (webhook repetido não duplica).
+          const producer = await this.prisma.user.findUnique({
+            where: { id: newSaleEmail.producerId },
+            select: { email: true, deletedAt: true, status: true },
+          });
+          if (producer && !producer.deletedAt && producer.status === 'ACTIVE') {
+            await this.mail.sendNewSale(producer.email, newSaleEmail.productName, brl(newSaleEmail.amount), `new-sale:${newSaleEmail.orderId}`);
+          }
+        }
       }
     } else {
       await this.prisma.webhookEvent.update({
@@ -917,6 +1041,8 @@ export class PaymentsService {
           },
         });
 
+        await this.cancelCommissionForOrder(tx, payment.orderId);
+
         await tx.financialEntry.create({
           data: {
             paymentId,
@@ -963,9 +1089,14 @@ export class PaymentsService {
       );
     }
 
+    const remoteAny = remote as any;
     return {
-      local: payment,
-      remote,
+      local: this.publicPayment(payment),
+      remote: {
+        id: remoteAny?.id ?? providerPaymentId,
+        status: remoteAny?.status ?? null,
+        amount: remoteAny?.amount ?? null,
+      },
     };
   }
 }

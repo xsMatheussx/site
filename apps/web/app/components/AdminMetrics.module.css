@@ -1,0 +1,266 @@
+/* Métricas do admin: seção aditiva abaixo dos cards do dashboard.
+   Não altera nenhuma regra existente do Admin.module.css. */
+
+.section {
+  margin-top: 28px;
+}
+
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.kicker {
+  margin-bottom: 5px;
+  color: #a94f3e;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0;
+  color: #fff;
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.periodNote {
+  margin: 6px 0 0;
+  color: #969a92;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.periodPicker {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.periodButton {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: #171816;
+  color: #d9d6ce;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.periodButton:hover {
+  background: #1d1f1c;
+  border-color: rgba(255, 255, 255, 0.17);
+}
+
+.periodButton:focus-visible {
+  outline: 2px solid #a94f3e;
+  outline-offset: 2px;
+}
+
+.periodButtonActive {
+  border-color: rgba(169, 79, 62, 0.55);
+  background: rgba(169, 79, 62, 0.16);
+  color: #fff;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 15px;
+  background: #171816;
+}
+
+.cardLabel {
+  color: #858a82;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cardValue {
+  margin-top: 8px;
+  color: #fff;
+  font-size: clamp(20px, 2.6vw, 28px);
+  line-height: 1.15;
+  font-weight: 850;
+  overflow-wrap: anywhere;
+}
+
+.cardNote {
+  margin-top: 6px;
+  color: #969a92;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.chartCard {
+  margin-top: 15px;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 15px;
+  background: #171816;
+}
+
+.chartTitle {
+  margin: 0 0 14px;
+  color: #f4f2ed;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 140px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.bar {
+  flex: 1 1 0;
+  min-width: 2px;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: rgba(169, 79, 62, 0.85);
+}
+
+.barEmpty {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.chartAxis {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  color: #858a82;
+  font-size: 11.5px;
+}
+
+.tableDetails {
+  margin-top: 14px;
+}
+
+.tableSummary {
+  color: #d9d6ce;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table caption {
+  text-align: left;
+  color: #969a92;
+  padding-bottom: 8px;
+}
+
+.table th,
+.table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table th:first-child,
+.table td:first-child {
+  text-align: left;
+}
+
+.table thead th {
+  color: #858a82;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.state {
+  min-height: 130px;
+  display: grid;
+  place-items: center;
+  padding: 25px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 15px;
+  background: #171816;
+  color: #a6aaa2;
+  font-size: 14px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.stateError {
+  border-color: rgba(169, 79, 62, 0.35);
+  background: rgba(169, 79, 62, 0.08);
+  color: #e8c9c2;
+}
+
+@media (max-width: 900px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .periodPicker {
+    width: 100%;
+  }
+
+  .periodButton {
+    flex: 1;
+  }
+
+  .cards {
+    grid-template-columns: 1fr;
+  }
+
+  .chart {
+    height: 110px;
+  }
+
+  .chartCard,
+  .card {
+    padding: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .periodButton {
+    transition: none;
+  }
+}

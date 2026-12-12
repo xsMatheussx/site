@@ -1,12 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { DashboardShell } from "../../components/SiteShell";
 import ContextStage from "../../components/ContextStage";
+import { useStoredToken } from "../../components/useStoredToken";
+import { ProducerPayouts } from "../../components/PayoutSections";
+import StatementSection from "../../components/StatementSection";
 import homeStyles from "../../Home.module.css";
 import styles from "./ProducerSection.module.css";
+import { apiErrorMessage } from "../../../lib/api-error";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
 
@@ -15,6 +19,8 @@ const sectionInfo: Record<string, { title: string; description: string; kicker: 
   offers: { title: "Ofertas", description: "Preços e condições comerciais dos seus produtos.", kicker: "COMERCIAL" },
   files: { title: "Arquivos", description: "Conteúdo digital que será entregue aos compradores.", kicker: "ENTREGA" },
   affiliates: { title: "Afiliados", description: "Configure programas para ampliar o alcance dos seus produtos.", kicker: "CRESCIMENTO" },
+  payouts: { title: "Repasses", description: "Saldo das suas vendas e solicitação de saque.", kicker: "FINANCEIRO" },
+  wallet: { title: "Saldo", description: "Saldo das suas vendas e solicitação de saque.", kicker: "FINANCEIRO" },
 };
 
 type Product = {
@@ -92,12 +98,15 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
   const info = sectionInfo[section] || { title: "Área", description: "Esta área do produtor ainda não foi configurada.", kicker: "PRODUTOR" };
   const supported = Boolean(sectionInfo[section]);
 
-  const [token, setToken] = useState("");
+  const token = useStoredToken();
   const [products, setProducts] = useState<Product[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [files, setFiles] = useState<ProductFile[]>([]);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState("");
+  const loadKey = `${section}|${token}`;
+  const isPayoutSection = section === "payouts" || section === "wallet";
+  const loading = supported && !isPayoutSection && Boolean(token) && loadedKey !== loadKey;
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -108,11 +117,7 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
   const [offerForm, setOfferForm] = useState({ productId: "", name: "", price: "" });
   const [affiliateForm, setAffiliateForm] = useState({ productId: "", commissionType: "PERCENTAGE", commissionValue: "20", approvalMode: "AUTO", rules: "" });
 
-  useEffect(() => {
-    setToken(localStorage.getItem("tz_access_token") || "");
-  }, []);
-
-  async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const api = useCallback(async function api<T>(path: string, options?: RequestInit): Promise<T> {
     const response = await fetch(`${API}${path}`, {
       ...options,
       headers: { ...(options?.headers || {}), Authorization: `Bearer ${token}` },
@@ -120,55 +125,76 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
     });
     const data: unknown = await response.json();
     if (!response.ok) {
-      const message = typeof data === "object" && data !== null && "message" in data ? String(data.message) : "Não foi possível concluir a operação.";
+      const message = apiErrorMessage(response.status, data as { message?: string | string[] }, "Não foi possível concluir a operação.");
       throw new Error(message);
     }
     return data as T;
-  }
+  }, [token]);
 
-  async function load() {
-    if (!token || !supported) {
-      setLoading(false);
-      return;
+  // Busca pura (sem setState): quem chama aplica o resultado.
+  const fetchSectionData = useCallback(async () => {
+    const result = await api<ProductListResponse>("/products/mine");
+    const list = Array.isArray(result.data) ? result.data : [];
+    let nextProducts = list;
+    let nextOffers: Offer[] = [];
+    let nextFiles: ProductFile[] = [];
+
+    if (section === "offers") {
+      const loadedOffers = await Promise.all(list.map(async (product) => {
+        const offersResult = await api<Offer[]>(`/products/${product.id}/offers`);
+        return offersResult.map((offer) => ({ ...offer, productId: product.id }));
+      }));
+      nextOffers = loadedOffers.flat();
     }
 
-    setLoading(true);
-    setError("");
+    if (section === "files" || section === "affiliates") {
+      const details = await Promise.all(list.map((product) => api<Product>(`/products/${product.id}`).catch(() => null)));
+      const valid = details.filter((detail): detail is Product => detail !== null);
+      if (section === "files") {
+        nextFiles = valid.flatMap((detail) => (detail as Product & { files?: ProductFile[] }).files?.map((item) => ({ ...item, productId: detail.id })) || []);
+      }
+      if (section === "affiliates") {
+        nextProducts = list.map((product) => valid.find((detail) => detail.id === product.id) || product);
+      }
+    }
+
+    return { products: nextProducts, offers: nextOffers, files: nextFiles };
+  }, [api, section]);
+
+  const load = useCallback(async () => {
+    if (!token || !supported || isPayoutSection) return;
     try {
-      const result = await api<ProductListResponse>("/products/mine");
-      const list = Array.isArray(result.data) ? result.data : [];
-      setProducts(list);
-
-      if (section === "offers") {
-        const loadedOffers = await Promise.all(list.map(async (product) => {
-          const result = await api<Offer[]>(`/products/${product.id}/offers`);
-          return result.map((offer) => ({ ...offer, productId: product.id }));
-        }));
-        setOffers(loadedOffers.flat());
-      } else {
-        setOffers([]);
-      }
-
-      if (section === "files" || section === "affiliates") {
-        const details = await Promise.all(list.map((product) => api<Product>(`/products/${product.id}`).catch(() => null)));
-        const valid = details.filter((detail): detail is Product => detail !== null);
-        if (section === "files") {
-          setFiles(valid.flatMap((detail) => (detail as Product & { files?: ProductFile[] }).files?.map((item) => ({ ...item, productId: detail.id })) || []));
-        }
-        if (section === "affiliates") {
-          setProducts(list.map((product) => valid.find((detail) => detail.id === product.id) || product));
-        }
-      }
+      const data = await fetchSectionData();
+      setProducts(data.products);
+      setOffers(data.offers);
+      setFiles(data.files);
+      setError("");
     } catch (err: unknown) {
       setError(errorMessage(err, "Não foi possível carregar os dados."));
     } finally {
-      setLoading(false);
+      setLoadedKey(loadKey);
     }
-  }
+  }, [fetchSectionData, loadKey, supported, token, isPayoutSection]);
 
   useEffect(() => {
-    void load();
-  }, [section, token]);
+    if (!token || !supported || isPayoutSection) return;
+    let active = true;
+    fetchSectionData()
+      .then((data) => {
+        if (!active) return;
+        setProducts(data.products);
+        setOffers(data.offers);
+        setFiles(data.files);
+        setError("");
+      })
+      .catch((err: unknown) => {
+        if (active) setError(errorMessage(err, "Não foi possível carregar os dados."));
+      })
+      .finally(() => {
+        if (active) setLoadedKey(loadKey);
+      });
+    return () => { active = false; };
+  }, [fetchSectionData, loadKey, supported, token, isPayoutSection]);
 
   const filteredProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -260,12 +286,13 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
         <div className={styles.emptyState}><span className={`${homeStyles.logoMark} ${styles.inlineLogo}`} aria-hidden="true"><span>T</span><span>Z</span></span><span className={styles.kicker}>EM DESENVOLVIMENTO</span><h2>Esta área ainda não possui uma operação conectada.</h2><p>A navegação está pronta, mas não vamos inventar dados ou ações que a API ainda não oferece.</p></div>
       ) : (
         <>
+          {isPayoutSection ? (<><ProducerPayouts /><StatementSection kind="producer" /></>) : (<>
           <ContextStage area="producer" section={section} count={section === "offers" ? offers.length : section === "files" ? files.length : products.length} />
 
           <div className={styles.sectionToolbar}>
             <div className={styles.searchField}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Pesquisar ${info.title.toLowerCase()}...`} />
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Pesquisar ${info.title.toLowerCase()}...`} aria-label={`Pesquisar ${info.title.toLowerCase()}`} />
             </div>
             <div className={styles.toolbarActions}>
               <span className={styles.count}>{section === "offers" ? filteredOffers.length : section === "files" ? filteredFiles.length : filteredProducts.length} registros</span>
@@ -285,11 +312,12 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
             </section>
           )}
 
-          {section === "offers" && <section className={styles.dataSection}>{showOfferForm && <FormPanel title="Nova oferta" subtitle="Crie uma nova condição comercial para um produto."><div className={styles.formGrid}><select value={offerForm.productId} onChange={(event) => setOfferForm((current) => ({...current, productId: event.target.value}))}><option value="">Selecione o produto</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select><input value={offerForm.name} onChange={(event) => setOfferForm((current) => ({...current, name: event.target.value}))} placeholder="Nome da oferta" /><input type="number" min="0.01" step="0.01" value={offerForm.price} onChange={(event) => setOfferForm((current) => ({...current, price: event.target.value}))} placeholder="Preço" /><button className={styles.primaryButton} type="button" disabled={working} onClick={() => void createOffer()}>{working ? "Criando..." : "Criar oferta"}</button></div></FormPanel>}{loading ? <Loading /> : filteredOffers.length === 0 ? <EmptyState title="Nenhuma oferta" text="Crie a primeira oferta para um produto." /> : <div className={styles.table}>{filteredOffers.map((offer) => <div className={styles.row} key={offer.id}><div className={styles.rowMain}><strong>{offer.name}</strong><small>{productMap[offer.productId || ""] || "Produto"}</small></div><span>{money(offer.price)}</span><span className={`${styles.status} ${statusClass(offer.status || (offer.active === false ? "INACTIVE" : "ACTIVE"))}`}>{statusLabel(offer.status || (offer.active === false ? "INACTIVE" : "ACTIVE"))}</span></div>)}</div>}</section>}
+          {section === "offers" && <section className={styles.dataSection}>{showOfferForm && <FormPanel title="Nova oferta" subtitle="Crie uma nova condição comercial para um produto."><div className={styles.formGrid}><select value={offerForm.productId} onChange={(event) => setOfferForm((current) => ({...current, productId: event.target.value}))}><option value="">Selecione o produto</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select><input value={offerForm.name} onChange={(event) => setOfferForm((current) => ({...current, name: event.target.value}))} placeholder="Nome da oferta" aria-label="Nome da oferta" /><input type="number" min="0.01" step="0.01" value={offerForm.price} onChange={(event) => setOfferForm((current) => ({...current, price: event.target.value}))} placeholder="Preço" aria-label="Preço da oferta" /><button className={styles.primaryButton} type="button" disabled={working} onClick={() => void createOffer()}>{working ? "Criando..." : "Criar oferta"}</button></div></FormPanel>}{loading ? <Loading /> : filteredOffers.length === 0 ? <EmptyState title="Nenhuma oferta" text="Crie a primeira oferta para um produto." /> : <div className={styles.table}>{filteredOffers.map((offer) => <div className={styles.row} key={offer.id}><div className={styles.rowMain}><strong>{offer.name}</strong><small>{productMap[offer.productId || ""] || "Produto"}</small></div><span>{money(offer.price)}</span><span className={`${styles.status} ${statusClass(offer.status || (offer.active === false ? "INACTIVE" : "ACTIVE"))}`}>{statusLabel(offer.status || (offer.active === false ? "INACTIVE" : "ACTIVE"))}</span></div>)}</div>}</section>}
 
-          {section === "files" && <section className={styles.dataSection}>{selectedFileProduct && <FormPanel title="Adicionar arquivo" subtitle="O arquivo ficará vinculado ao produto selecionado."><div className={styles.formGrid}><select value={selectedFileProduct} onChange={(event) => setSelectedFileProduct(event.target.value)}><option value="">Selecione o produto</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select><input type="file" onChange={(event) => setFile(event.target.files?.[0] || null)} /><button className={styles.primaryButton} type="button" disabled={working || !file} onClick={() => void uploadFile()}>{working ? "Enviando..." : "Enviar arquivo"}</button></div></FormPanel>}{loading ? <Loading /> : filteredFiles.length === 0 ? <EmptyState title="Nenhum arquivo" text="Envie o primeiro arquivo de um produto." /> : <div className={styles.table}>{filteredFiles.map((item) => <div className={styles.row} key={item.id}><div className={styles.rowMain}><strong>{item.fileName}</strong><small>{productMap[item.productId] || "Produto"}</small></div><span>{item.mimeType || "Arquivo"}</span><span>{bytes(item.size)}</span></div>)}</div>}</section>}
+          {section === "files" && <section className={styles.dataSection}>{selectedFileProduct && <FormPanel title="Adicionar arquivo" subtitle="O arquivo ficará vinculado ao produto selecionado."><div className={styles.formGrid}><select value={selectedFileProduct} onChange={(event) => setSelectedFileProduct(event.target.value)}><option value="">Selecione o produto</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select><input type="file" aria-label="Arquivo do produto" onChange={(event) => setFile(event.target.files?.[0] || null)} /><button className={styles.primaryButton} type="button" disabled={working || !file} onClick={() => void uploadFile()}>{working ? "Enviando..." : "Enviar arquivo"}</button></div></FormPanel>}{loading ? <Loading /> : filteredFiles.length === 0 ? <EmptyState title="Nenhum arquivo" text="Envie o primeiro arquivo de um produto." /> : <div className={styles.table}>{filteredFiles.map((item) => <div className={styles.row} key={item.id}><div className={styles.rowMain}><strong>{item.fileName}</strong><small>{productMap[item.productId] || "Produto"}</small></div><span>{item.mimeType || "Arquivo"}</span><span>{bytes(item.size)}</span></div>)}</div>}</section>}
 
-          {section === "affiliates" && <section className={styles.dataSection}>{showAffiliateForm && <FormPanel title="Programa de afiliados" subtitle="Defina a comissão e como os afiliados entram no programa."><div className={styles.formGrid}><select value={affiliateForm.productId} onChange={(event) => setAffiliateForm((current) => ({...current, productId: event.target.value}))}><option value="">Selecione o produto</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select><select value={affiliateForm.commissionType} onChange={(event) => setAffiliateForm((current) => ({...current, commissionType: event.target.value}))}><option value="PERCENTAGE">Percentual</option><option value="FIXED">Valor fixo</option></select><input type="number" min="0.01" step="0.01" value={affiliateForm.commissionValue} onChange={(event) => setAffiliateForm((current) => ({...current, commissionValue: event.target.value}))} placeholder="Comissão" /><select value={affiliateForm.approvalMode} onChange={(event) => setAffiliateForm((current) => ({...current, approvalMode: event.target.value}))}><option value="AUTO">Aprovação automática</option><option value="MANUAL">Aprovação manual</option></select><textarea value={affiliateForm.rules} onChange={(event) => setAffiliateForm((current) => ({...current, rules: event.target.value}))} placeholder="Regras para os afiliados (opcional)" /><button className={styles.primaryButton} type="button" disabled={working} onClick={() => void createAffiliateProgram()}>{working ? "Salvando..." : "Salvar programa"}</button></div></FormPanel>}<div className={styles.cardGrid}>{products.map((product) => { const program = product.affiliatePrograms?.[0]; return <article className={styles.productCard} key={product.id}><div className={styles.productTop}><div className={styles.productMark}><span className={`${homeStyles.logoMark} ${styles.inlineLogo}`} aria-hidden="true"><span>T</span><span>Z</span></span></div><div className={styles.productIdentity}><strong>{product.name}</strong><span>/{product.slug}</span></div><span className={`${styles.status} ${statusClass(product.status)}`}>{statusLabel(product.status)}</span></div><div className={styles.programMeta}>{program ? <><div><span>Comissão</span><strong>{program.commissionType === "PERCENTAGE" ? `${program.commissionValue}%` : money(program.commissionValue)}</strong></div><div><span>Aprovação</span><strong>{program.approvalMode === "AUTO" ? "Automática" : "Manual"}</strong></div></> : <div><span>Programa</span><strong>Ainda não configurado</strong></div>}</div><button className={styles.secondaryButton} type="button" onClick={() => { setAffiliateForm((current) => ({...current, productId: product.id})); setShowAffiliateForm(true); }}>Configurar programa <span>→</span></button></article>; })}</div></section>}
+          {section === "affiliates" && <section className={styles.dataSection}>{showAffiliateForm && <FormPanel title="Programa de afiliados" subtitle="Defina a comissão e como os afiliados entram no programa."><div className={styles.formGrid}><select value={affiliateForm.productId} onChange={(event) => setAffiliateForm((current) => ({...current, productId: event.target.value}))}><option value="">Selecione o produto</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select><select value={affiliateForm.commissionType} onChange={(event) => setAffiliateForm((current) => ({...current, commissionType: event.target.value}))}><option value="PERCENTAGE">Percentual</option><option value="FIXED">Valor fixo</option></select><input type="number" min="0.01" step="0.01" value={affiliateForm.commissionValue} onChange={(event) => setAffiliateForm((current) => ({...current, commissionValue: event.target.value}))} placeholder="Comissão" aria-label="Comissão do afiliado" /><select value={affiliateForm.approvalMode} onChange={(event) => setAffiliateForm((current) => ({...current, approvalMode: event.target.value}))}><option value="AUTO">Aprovação automática</option><option value="MANUAL">Aprovação manual</option></select><textarea value={affiliateForm.rules} onChange={(event) => setAffiliateForm((current) => ({...current, rules: event.target.value}))} placeholder="Regras para os afiliados (opcional)" aria-label="Regras para os afiliados" /><button className={styles.primaryButton} type="button" disabled={working} onClick={() => void createAffiliateProgram()}>{working ? "Salvando..." : "Salvar programa"}</button></div></FormPanel>}<div className={styles.cardGrid}>{products.map((product) => { const program = product.affiliatePrograms?.[0]; return <article className={styles.productCard} key={product.id}><div className={styles.productTop}><div className={styles.productMark}><span className={`${homeStyles.logoMark} ${styles.inlineLogo}`} aria-hidden="true"><span>T</span><span>Z</span></span></div><div className={styles.productIdentity}><strong>{product.name}</strong><span>/{product.slug}</span></div><span className={`${styles.status} ${statusClass(product.status)}`}>{statusLabel(product.status)}</span></div><div className={styles.programMeta}>{program ? <><div><span>Comissão</span><strong>{program.commissionType === "PERCENTAGE" ? `${program.commissionValue}%` : money(program.commissionValue)}</strong></div><div><span>Aprovação</span><strong>{program.approvalMode === "AUTO" ? "Automática" : "Manual"}</strong></div></> : <div><span>Programa</span><strong>Ainda não configurado</strong></div>}</div><button className={styles.secondaryButton} type="button" onClick={() => { setAffiliateForm((current) => ({...current, productId: product.id})); setShowAffiliateForm(true); }}>Configurar programa <span>→</span></button></article>; })}</div></section>}
+          </>)}
         </>
       )}
     </DashboardShell></div>

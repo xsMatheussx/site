@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import { ReactNode } from "react";
 import homeStyles from "../Home.module.css";
+import NotificationBell from "./NotificationBell";
 
 type Area = "buyer" | "producer" | "affiliate" | "admin";
 
@@ -195,6 +196,8 @@ const areas: Record<Area, NavGroup[]> = {
         { label: "Início", href: "/account", icon: "home" },
         { label: "Biblioteca", href: "/account", icon: "files" },
         { label: "Pedidos", href: "/account/orders", icon: "orders" },
+        { label: "Favoritos", href: "/account/favorites", icon: "bell" },
+        { label: "Produtores que sigo", href: "/account/following", icon: "profile" },
       ],
     },
     {
@@ -424,6 +427,11 @@ const areas: Record<Area, NavGroup[]> = {
           href: "/admin/orders",
           icon: "orders",
         },
+        {
+          label: "Avaliações",
+          href: "/admin/reviews",
+          icon: "search",
+        },
       ],
     },
     {
@@ -448,6 +456,11 @@ const areas: Record<Area, NavGroup[]> = {
           label: "Disputas",
           href: "/admin/disputes",
           icon: "disputes",
+        },
+        {
+          label: "Saques",
+          href: "/admin/payouts",
+          icon: "payouts",
         },
       ],
     },
@@ -505,6 +518,7 @@ export function PublicHeader() {
           <Link href="/affiliate">Afiliados</Link>
           <Link href="/producer">Vender</Link>
           <Link href="/account">Biblioteca</Link>
+          <Link href="/account/favorites">Favoritos</Link>
         </nav>
 
         <div className="shell-actions">
@@ -544,11 +558,13 @@ export function DashboardShell({
   const groups = areas[area];
 
   const currentPath = usePathname();
+  const router = useRouter();
 
   function logout() {
     localStorage.removeItem("tz_access_token");
     localStorage.removeItem("tz_user_initial");
-    window.location.assign("/login");
+    window.dispatchEvent(new Event("storage"));
+    router.push("/login");
   }
 
   return (
@@ -595,7 +611,7 @@ export function DashboardShell({
           <button
             className="dashboard-profile"
             type="button"
-            onClick={() => window.location.assign("/account/profile")}
+            onClick={() => router.push("/account/profile")}
           >
             <span className="dashboard-avatar">{getInitial()}</span>
 
@@ -622,13 +638,7 @@ export function DashboardShell({
           </div>
 
           <div className="dashboard-top-actions">
-            <button
-              className="dashboard-icon-button"
-              type="button"
-              aria-label="Notificações"
-            >
-              {icons.bell}
-            </button>
+            <NotificationBell icon={icons.bell} />
 
             <span className="dashboard-avatar">{getInitial()}</span>
           </div>

@@ -4,6 +4,7 @@ dist
 .env
 .env.*
 !.env.example
+!.env.production.example
 coverage
 *.log
 
@@ -19,6 +20,7 @@ coverage/
 *.tsbuildinfo
 
 # Backups locais
+backups/
 *.backup*
 *.before-*
 *.current-backup

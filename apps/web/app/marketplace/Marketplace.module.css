@@ -1068,3 +1068,19 @@
     animation: none !important;
   }
 }
+
+/* Busca / filtro / ordenação / paginação (aditivo) */
+.toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:0 0 22px}
+.field{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9f9893}
+.field input,.field select{min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#17181b;color:#f4f1ee;font-size:14px;text-transform:none;letter-spacing:normal}
+.field input{min-width:min(320px,80vw)}
+.field input:focus-visible,.field select:focus-visible,.clearFilters:focus-visible,.pagination button:focus-visible{outline:2px solid #d0aa7c;outline-offset:2px}
+.clearFilters{min-height:44px;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:transparent;color:#f4f1ee;cursor:pointer;font-weight:700}
+.pagination{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:28px;color:#aaa5a2;font-size:13px}
+.pagination button{min-height:44px;padding:10px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:#17181b;color:#f4f1ee;cursor:pointer;font-weight:700}
+.pagination button:disabled{opacity:.4;cursor:not-allowed}
+@media (max-width:640px){.toolbar{flex-direction:column;align-items:stretch}.field input,.field select{width:100%}}
+
+/* Capa real via next/image (aditivo; placeholder segue como fallback) */
+.cover{position:relative;overflow:hidden}
+.coverImage{object-fit:cover}

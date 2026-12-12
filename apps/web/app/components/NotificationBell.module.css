@@ -1,0 +1,127 @@
+.root {
+  position: relative;
+  display: inline-flex;
+}
+
+.badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e11d48;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(480px, calc(100dvh - 96px));
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #12141c;
+  color: #f4f5f8;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  padding: 12px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px 10px;
+  font-size: 14px;
+}
+
+.markAll {
+  border: 0;
+  background: transparent;
+  color: #a5b4fc;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.empty {
+  margin: 0;
+  padding: 18px 6px;
+  font-size: 13px;
+  opacity: 0.75;
+  text-align: center;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.item {
+  border-radius: 12px;
+}
+
+.itemUnread {
+  background: rgba(129, 140, 248, 0.12);
+}
+
+.itemLink {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  padding: 10px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.itemLink:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.itemTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #818cf8;
+  flex: none;
+}
+
+.itemMessage {
+  font-size: 13px;
+  line-height: 1.45;
+  opacity: 0.85;
+}
+
+.itemWhen {
+  font-size: 11px;
+  opacity: 0.55;
+}

@@ -11,6 +11,7 @@ enum UserStatus {
   ACTIVE
   SUSPENDED
   PENDING
+  DELETED
 }
 
 enum UserRole {
@@ -118,6 +119,12 @@ model User {
   status                   UserStatus                @default(ACTIVE)
   roles                    UserRole[]
   emailVerifiedAt          DateTime?
+  pendingEmail             String?
+  deletedAt                DateTime?
+  totpSecret               String?
+  totpEnabledAt            DateTime?
+  suspendedAt              DateTime?
+  suspensionReason         String?
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
 
@@ -130,11 +137,26 @@ model User {
   refreshSessions          RefreshSession[]
   passwordResetTokens      PasswordResetToken[]
   emailVerificationTokens  EmailVerificationToken[]
+  emailChangeTokens        EmailChangeToken[]
+  totpRecoveryCodes        TotpRecoveryCode[]
+  totpChallenges           TotpChallenge[]
+  reviewedPayouts          PayoutRequest[]           @relation("PayoutReviewer")
+  producerPayouts          PayoutRequest[]           @relation("ProducerPayouts")
+  updatedSettings          PlatformSetting[]
   consents                 Consent[]
   auditLogs                AuditLog[]
   notifications            Notification[]
+  productReviews           ProductReview[]
+  favorites                Favorite[]
+  moderatedReviews         ProductReview[] @relation("ReviewModerator")
+  reviewReports            ReviewReport[]  @relation("ReviewReporter")
+  resolvedReviewReports    ReviewReport[]  @relation("ReviewReportResolver")
+  followingProducers       ProducerFollow[] @relation("ProducerFollower")
+  producerFollowers        ProducerFollow[] @relation("ProducerFollowed")
+  reviewHelpfulVotes       ReviewHelpfulVote[]
 
   @@index([email])
+  @@index([roles], type: Gin)
 }
 
 model PaymentAccount {
@@ -186,9 +208,14 @@ model Product {
   accesses          Access[]
   sales             Sale[]
   affiliateLinks    AffiliateLink[]
+  coupons           Coupon[]
+  reviews           ProductReview[]
+  favorites         Favorite[]
 
   @@index([producerId])
   @@index([status])
+  @@index([status, publishedAt])
+  @@index([status, category])
 }
 
 model ProductFile {
@@ -221,6 +248,26 @@ model Offer {
   orders  Order[]
 
   @@index([productId])
+  @@index([productId, status, price])
+}
+
+model Coupon {
+  id         String    @id @default(cuid())
+  productId  String
+  code       String
+  percentOff Int
+  active     Boolean   @default(true)
+  maxUses    Int?
+  usedCount  Int       @default(0)
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orders  Order[]
+
+  @@unique([productId, code])
+  @@index([productId])
 }
 
 model Affiliate {
@@ -235,6 +282,8 @@ model Affiliate {
   links        AffiliateLink[]
   commissions  Commission[]
   sales        Sale[]
+  clicks       AffiliateClick[]
+  payouts      PayoutRequest[]
 }
 
 model AffiliateProgram {
@@ -285,6 +334,7 @@ model AffiliateLink {
   product   Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
   orders    Order[]
   sales     Sale[]
+  clicks    AffiliateClick[]
 
   @@index([affiliateId])
   @@index([programId])
@@ -314,6 +364,8 @@ model Order {
   productId       String
   offerId         String?
   affiliateLinkId String?
+  couponId        String?
+  couponCode      String?
   status          OrderStatus @default(PENDING)
   amount          Int
   subtotal        Int          @default(0)
@@ -327,15 +379,18 @@ model Order {
   product          Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
   offer            Offer?           @relation(fields: [offerId], references: [id], onDelete: SetNull)
   affiliateLink    AffiliateLink?   @relation(fields: [affiliateLinkId], references: [id], onDelete: SetNull)
+  coupon           Coupon?          @relation(fields: [couponId], references: [id], onDelete: SetNull)
   payment          Payment?
   sale             Sale?
   commission       Commission?
   access           Access?
   financialEntries FinancialEntry[]
+  review           ProductReview?
 
   @@index([customerId])
   @@index([productId])
   @@index([status, createdAt])
+  @@index([productId, status, createdAt])
 }
 
 model Payment {
@@ -375,21 +430,123 @@ model Sale {
   affiliate     Affiliate?     @relation(fields: [affiliateId], references: [id], onDelete: SetNull)
   affiliateLink AffiliateLink? @relation(fields: [affiliateLinkId], references: [id], onDelete: SetNull)
   commission    Commission?
+
+  @@index([producerId, createdAt])
+  @@index([productId, createdAt])
 }
 
 model Commission {
-  id          String           @id @default(cuid())
-  orderId     String           @unique
-  saleId      String           @unique
-  affiliateId String
-  amount      Int
-  status      CommissionStatus @default(PENDING)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id              String           @id @default(cuid())
+  orderId         String           @unique
+  saleId          String           @unique
+  affiliateId     String
+  amount          Int
+  status          CommissionStatus @default(PENDING)
+  // Quando a garantia termina e a comissão pode virar AVAILABLE.
+  availableAt     DateTime?
+  // Preenchido = comissão reservada numa solicitação de saque aberta.
+  payoutRequestId String?
+  // Valor reservado desta comissão num saque parcial (null = reserva integral legada).
+  reservedAmount  Int?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
-  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  sale      Sale      @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  affiliate Affiliate @relation(fields: [affiliateId], references: [id], onDelete: Restrict)
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sale          Sale           @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  affiliate     Affiliate      @relation(fields: [affiliateId], references: [id], onDelete: Restrict)
+  payoutRequest PayoutRequest? @relation(fields: [payoutRequestId], references: [id], onDelete: SetNull)
+
+  @@index([status, availableAt])
+  @@index([affiliateId, status])
+  @@index([payoutRequestId])
+}
+
+enum PayoutStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  PAID
+  CANCELED
+}
+
+// Solicitação de saque (afiliado ou produtor). O pagamento em si é manual:
+// o admin aprova, paga fora da plataforma e só então marca PAID.
+model PayoutRequest {
+  id              String       @id @default(cuid())
+  kind            String       @default("AFFILIATE")
+  affiliateId     String?
+  producerId      String?
+  amount          Int
+  currency        String       @default("BRL")
+  pixKey          String?
+  status          PayoutStatus @default(REQUESTED)
+  rejectionReason String?
+  adminNote       String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  paidAt          DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  affiliate   Affiliate?   @relation(fields: [affiliateId], references: [id], onDelete: Restrict)
+  producer    User?        @relation("ProducerPayouts", fields: [producerId], references: [id], onDelete: Restrict)
+  reviewedBy  User?        @relation("PayoutReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  commissions Commission[]
+
+  @@index([affiliateId, status])
+  @@index([producerId, status])
+  @@index([status, createdAt])
+}
+
+// Toggles operacionais persistidos (editáveis pelo admin).
+// Configuração de infraestrutura continua somente via ambiente.
+model PlatformSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+model EmailChangeToken {
+  id        String    @id @default(cuid())
+  userId    String
+  newEmail  String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model TotpRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model TotpChallenge {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Access {
@@ -400,6 +557,8 @@ model Access {
   accessTokenHash String?      @unique
   status          AccessStatus @default(ACTIVE)
   grantedAt       DateTime     @default(now())
+  // null = acesso vitalício; preenchido = expira nesta data (delivery nega após).
+  expiresAt       DateTime?
   revokedAt       DateTime?
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -479,18 +638,24 @@ model AuditLog {
   @@index([entity, entityId])
 }
 
+// Notificação interna (sino do painel). `type` é um código estável
+// (ex.: payout.approved, sale.created); `link` é a rota interna do
+// painel para onde o clique leva; `metadata` guarda ids/valores do
+// evento sem expor nada sensível.
 model Notification {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
   type      String
   title     String
   message   String
+  link      String?
+  metadata  Json?
   readAt    DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([userId, readAt, createdAt])
 }
 
 model RefreshSession {
@@ -593,4 +758,163 @@ model Consent {
 
   @@index([userId])
   @@index([type])
+}
+model AffiliateClick {
+  id          String   @id @default(cuid())
+  affiliateId String
+  linkId      String
+  productId   String
+  // Hash com sal de IP+User-Agent para dedupe antifraude.
+  // IP cru nunca é guardado (LGPD/minimização).
+  visitorHash String?
+  createdAt   DateTime @default(now())
+
+  affiliate Affiliate     @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  link      AffiliateLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([affiliateId, createdAt])
+  @@index([linkId, createdAt])
+  @@index([linkId, visitorHash, createdAt])
+}
+
+// Avaliação de comprador: uma por pedido pago (orderId único).
+// hiddenAt preenchido = ocultada pela moderação (fora da média e da lista pública).
+model ProductReview {
+  id          String    @id @default(cuid())
+  productId   String
+  userId      String
+  orderId     String    @unique
+  rating      Int
+  comment     String?
+  // Resposta pública do produtor (uma por avaliação, editável/removível).
+  producerReply   String?
+  producerReplyAt DateTime?
+  hiddenAt    DateTime?
+  hiddenById  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  product  Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order    Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  hiddenBy User?   @relation("ReviewModerator", fields: [hiddenById], references: [id], onDelete: SetNull)
+  reports  ReviewReport[]
+  helpfulVotes ReviewHelpfulVote[]
+
+  @@index([productId, hiddenAt, createdAt])
+  @@index([userId, createdAt])
+}
+
+// Favorito (wishlist) do comprador logado: um por produto.
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([userId, createdAt])
+  @@index([productId])
+}
+
+// Denúncia de avaliação abusiva: uma por usuário/avaliação, fila de
+// moderação do admin (OPEN -> RESOLVED ao ocultar ou DISMISSED ao manter).
+enum ReviewReportReason {
+  SPAM
+  OFENSA
+  FALSO
+  OUTRO
+}
+
+enum ReviewReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model ReviewReport {
+  id           String             @id @default(cuid())
+  reviewId     String
+  reporterId   String
+  reason       ReviewReportReason @default(OUTRO)
+  details      String?
+  status       ReviewReportStatus @default(OPEN)
+  resolvedAt   DateTime?
+  resolvedById String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  review     ProductReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reporter   User          @relation("ReviewReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolvedBy User?         @relation("ReviewReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([reviewId, reporterId])
+  @@index([status, createdAt])
+  @@index([reviewId, status])
+}
+
+// Seguir produtor: um registro por (seguidor, produtor). Ao publicar
+// produto novo, os seguidores recebem notificação interna.
+model ProducerFollow {
+  id         String   @id @default(cuid())
+  followerId String
+  producerId String
+  createdAt  DateTime @default(now())
+
+  follower User @relation("ProducerFollower", fields: [followerId], references: [id], onDelete: Cascade)
+  producer User @relation("ProducerFollowed", fields: [producerId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, producerId])
+  @@index([producerId, createdAt])
+  @@index([followerId, createdAt])
+}
+
+// Voto "útil" em avaliação: um por usuário/avaliação, nunca na própria.
+model ReviewHelpfulVote {
+  id        String   @id @default(cuid())
+  reviewId  String
+  userId    String
+  createdAt DateTime @default(now())
+
+  review ProductReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, userId])
+  @@index([reviewId, createdAt])
+  @@index([userId, createdAt])
+}
+
+enum EmailOutboxStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+// Outbox de e-mail transacional: todo envio é persistido antes de
+// tentar o SMTP. O worker interno reivindica (claim atômico
+// PENDING -> SENDING), envia e marca SENT; falha volta para PENDING
+// com backoff até o teto de tentativas (FAILED). dedupeKey único
+// impede o mesmo evento (venda, saque, produto novo) de gerar dois
+// e-mails; Message-ID determinístico deriva do id da linha.
+model EmailOutbox {
+  id            String            @id @default(cuid())
+  dedupeKey     String?           @unique
+  to            String
+  subject       String
+  text          String
+  status        EmailOutboxStatus @default(PENDING)
+  attempts      Int               @default(0)
+  nextAttemptAt DateTime          @default(now())
+  lockedAt      DateTime?
+  lastError     String?
+  sentAt        DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
 }

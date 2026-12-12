@@ -1,0 +1,82 @@
+# TZ Store — produção/staging em um servidor (VPS) com Docker.
+# Uso: copie .env.production.example para .env.production, preencha e rode
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# TLS/domínio: coloque um reverse proxy (Caddy/Nginx/Traefik) na frente
+# apontando loja->web:3000 e api->api:3001 (ver DEPLOY.md).
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tz_store}
+      POSTGRES_USER: ${POSTGRES_USER:-tz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
+    volumes:
+      - tz_postgres_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tz}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - tz_redis_prod:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["sh", "-c", "cd apps/api && ./node_modules/.bin/prisma migrate deploy --schema ./schema.prisma"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tz}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tz_store}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      API_PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tz}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tz_store}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?defina NEXT_PUBLIC_API_URL}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  tz_postgres_prod:
+  tz_redis_prod:

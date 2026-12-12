@@ -9,11 +9,12 @@
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "db:generate": "pnpm --filter @tz/api prisma:generate",
-    "db:migrate": "pnpm --filter @tz/api prisma:migrate"
+    "db:migrate": "pnpm --filter @tz/api prisma:migrate",
+    "db:seed": "pnpm --filter @tz/api db:seed"
   },
   "devDependencies": {
-    "eslint": "^9.39.5",
-    "prettier": "latest",
+    "eslint": "9.39.5",
+    "prettier": "3.9.6",
     "typescript": "5.9.3"
   }
 }

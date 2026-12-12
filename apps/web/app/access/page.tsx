@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import styles from "./Access.module.css";
+import { apiErrorMessage } from "../../lib/api-error";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -26,7 +27,7 @@ function AccessContent() {
         const json = await response.json();
 
         if (!response.ok) {
-          throw new Error(json.message || "Acesso inválido.");
+          throw new Error(apiErrorMessage(response.status, json, "Acesso inválido."));
         }
 
         return json;

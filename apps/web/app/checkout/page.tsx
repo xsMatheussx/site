@@ -7,6 +7,8 @@ import { Suspense, useEffect, useState } from "react";
 import CouponSummary from "../components/CouponSummary";
 import styles from "./Checkout.module.css";
 import { apiErrorMessage } from "../../lib/api-error";
+import { isValidDocument, maskDocumentInput, onlyDigits } from "../../lib/document";
+import { trackEvent } from "../../lib/analytics";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -39,6 +41,7 @@ function CheckoutContent() {
   const [data, setData] = useState<Quote | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [document, setDocument] = useState("");
   const [loadedSlug, setLoadedSlug] = useState("");
   const loading = Boolean(slug) && loadedSlug !== slug;
   const [buying, setBuying] = useState(false);
@@ -124,6 +127,11 @@ function CheckoutContent() {
       return;
     }
 
+    if (!isValidDocument(document)) {
+      setError("Informe um CPF ou CNPJ válido para concluir a compra.");
+      return;
+    }
+
     setBuying(true);
 
     try {
@@ -147,6 +155,7 @@ function CheckoutContent() {
             slug,
             name: name.trim(),
             email: email.trim(),
+            document: onlyDigits(document),
             method: "PIX",
             affiliateCode: ref || undefined,
             couponCode: appliedCoupon || undefined,
@@ -189,6 +198,7 @@ function CheckoutContent() {
 
       // URL relativa: funciona em qualquer domínio/celular,
       // não só em localhost.
+      trackEvent("PURCHASE", { productSlug: slug ?? undefined });
       window.location.assign(result.accessUrl);
     } catch (err: any) {
       setError(
@@ -351,6 +361,27 @@ function CheckoutContent() {
                 <small>
                   Usaremos este e-mail para identificar sua
                   compra.
+                </small>
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor="document">CPF ou CNPJ</label>
+
+                <input
+                  id="document"
+                  className={styles.input}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="000.000.000-00"
+                  value={document}
+                  onChange={(e) => setDocument(maskDocumentInput(e.target.value))}
+                  disabled={buying}
+                  aria-invalid={document.length > 0 && !isValidDocument(document)}
+                />
+
+                <small>
+                  Obrigatório para emitir a compra e confirmar o pagamento.
                 </small>
               </div>
 

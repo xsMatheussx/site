@@ -29,7 +29,7 @@ No total: **197 arquivos alterados/criados** em relação ao commit original.
 
 ## Testes
 
-- **104 testes e2e de API** e **43 testes de componente web** (números do commit de testes).
+- **124 testes e2e de API** e **43 testes de componente web** (números do commit de testes).
 - Cobrem, entre outros: fluxo de compra e entrega, cupons, expiração de acesso, webhook de reembolso/chargeback com duplicidade, permissões por dono dos dados e componentes da interface.
 
 ## Commits locais prontos para push
@@ -55,7 +55,7 @@ Nada disso foi contratado ou pago. Quando tu disser que é hora, a gente liga:
 - **Pagar.me:** conta no gateway para receber pagamentos de verdade (o código já está pronto; faltam as chaves).
 - **R2/S3:** armazenamento dos arquivos dos produtos em produção.
 - **SMTP:** serviço de e-mail para verificação de conta e recuperação de senha.
-- **Taxa da plataforma:** decidir o percentual que a TZ Store fica de cada venda (e a comissão padrão de afiliado).
+- **Taxa da plataforma (decidida em 2026-12-13):** Pix 4,9% + R$ 1,99 e cartão/boleto 8,9% + R$ 1,99 por venda, descontada do produtor; comissão do afiliado sobre o líquido após a taxa. Compra exige CPF/CNPJ válido e saque exige dados de recebimento completos.
 - **Order bump:** decidir se quer oferta extra no checkout e como ela deve funcionar.
 - **Prints do iPhone:** regenerar as capturas de tela no tamanho do iPhone ficou pendente (exigia baixar um navegador; não foi repetido sem tu pedir).
 - **Placeholders legais:** revisar/preencher os textos de termos de uso, privacidade e cookies com os dados reais da empresa.

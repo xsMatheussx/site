@@ -10,7 +10,7 @@ export default function CookiesPage() {
   return (
     <LegalPage
       title="Política de Cookies"
-      intro="Cookies são pequenos arquivos gravados no seu navegador. A TZ Store usa apenas cookies estritamente necessários para a plataforma funcionar; não usamos cookies de publicidade nem de rastreamento de terceiros."
+      intro="Cookies são pequenos arquivos gravados no seu navegador. A TZ Store usa cookies necessários para a plataforma funcionar e, somente com o seu aceite no banner, uma contagem própria de visitas para melhorar a loja. Não usamos cookies de publicidade nem de rastreamento de terceiros."
       sections={[
         {
           title: "1. Cookie de sessão (necessário)",
@@ -20,15 +20,22 @@ export default function CookiesPage() {
           ],
         },
         {
-          title: "2. O que não usamos",
+          title: "2. Contagem de visitas (só com o seu aceite)",
           paragraphs: [
-            "Não utilizamos cookies de analytics, marketing ou redes sociais, nem pixels de rastreamento. Se isso mudar no futuro, esta política será atualizada antes da ativação e, quando exigido, pediremos o seu consentimento, com opção de recusar sem prejuízo do uso da plataforma.",
+            "Se você aceitar no banner, guardamos no navegador um código aleatório de visitante e registramos, de forma agregada: páginas visitadas, produto visto, início de checkout e compra concluída, origem da visita (parâmetros UTM e domínio de onde você veio) e tipo de aparelho (celular, tablet ou computador). Isso serve para saber o que funciona na loja e melhorar a experiência.",
+            "Não coletamos senha, e-mail, CPF/CNPJ nem o endereço IP de forma identificável (o IP é transformado em código irreversível que muda todo dia). Não vendemos nem compartilhamos esses dados, e eles são apagados automaticamente após o período de retenção (180 dias). Recusar não prejudica em nada o uso da plataforma.",
           ],
         },
         {
-          title: "3. Como gerenciar",
+          title: "3. O que não usamos",
           paragraphs: [
-            "Você pode apagar ou bloquear cookies nas configurações do navegador. Bloquear o cookie de sessão impede o login persistente e pode fazer você ser desconectado a cada acesso. Para encerrar a sessão neste aparelho, use “Sair” no painel; nas configurações de segurança da conta você também pode revogar todas as sessões ativas.",
+            "Não utilizamos cookies de marketing ou redes sociais, nem pixels de rastreamento de terceiros, nem técnicas invasivas de identificação do aparelho (fingerprinting).",
+          ],
+        },
+        {
+          title: "4. Como gerenciar",
+          paragraphs: [
+            "Você pode mudar de ideia apagando os dados do site no navegador: o banner aparece de novo e você escolhe outra vez. Também pode apagar ou bloquear cookies nas configurações do navegador. Bloquear o cookie de sessão impede o login persistente e pode fazer você ser desconectado a cada acesso. Para encerrar a sessão neste aparelho, use “Sair” no painel; nas configurações de segurança da conta você também pode revogar todas as sessões ativas.",
           ],
         },
       ]}

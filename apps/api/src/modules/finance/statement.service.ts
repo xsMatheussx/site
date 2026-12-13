@@ -11,10 +11,10 @@ import { ListQueryDto } from '../../common/pagination';
  * afiliado), nunca o de terceiros.
  *
  * Desenho das linhas (valor com sinal, em centavos; sem dupla contagem):
- * - Produtor: SALE = líquido da venda (total - comissão de afiliado;
- *   sem taxa de plataforma). A comissão NÃO vira outra linha para o
- *   produtor (ela já está abatida; os valores brutos vão nos campos
- *   grossAmount/commissionAmount). Status PENDING = ainda em garantia,
+ * - Produtor: SALE = líquido da venda (total - taxa da plataforma -
+ *   comissão de afiliado). A comissão e a taxa NÃO viram outras
+ *   linhas para o produtor (já estão abatidas; os valores vão nos
+ *   campos grossAmount/commissionAmount/platformFeeAmount). Status PENDING = ainda em garantia,
  *   AVAILABLE = garantia vencida (saldo liberado).
  * - Afiliado: COMMISSION = comissão da venda (+), com o status real
  *   (PENDING/AVAILABLE/PAID). "Liberada/paga" é o status da linha,
@@ -50,6 +50,7 @@ export type StatementLine = {
   productName?: string;
   grossAmount?: number;
   commissionAmount?: number;
+  platformFeeAmount?: number;
   requestedAmount?: number;
   availableAt?: Date | null;
 };
@@ -189,11 +190,21 @@ export class StatementService {
     const lines: StatementLine[] = [];
     for (const sale of sales) {
       const commissionAmount = sale.commission?.amount ?? 0;
-      // Espelha producer-payouts.totals(): comissão cancelada não abate
-      // do líquido de venda vigente; em venda estornada, o líquido
-      // histórico é o que foi creditado (total - comissão da época).
-      const net =
-        sale.order.status === 'REFUNDED'
+      const platformFeeAmount = sale.platformFee ?? 0;
+      // Espelha producer-payouts.totals(): venda nova usa o
+      // producerNet gravado (líquido após taxa e comissão);
+      // comissão cancelada devolve a parte do afiliado ao produtor
+      // em venda vigente. Venda antiga (taxa 0) recalcula.
+      const hasSplit = platformFeeAmount > 0 || (sale.producerNet ?? 0) > 0;
+      const net = hasSplit
+        ? Math.max(
+            0,
+            sale.producerNet +
+              (sale.order.status !== 'REFUNDED' && sale.commission?.status === 'CANCELED'
+                ? commissionAmount
+                : 0),
+          )
+        : sale.order.status === 'REFUNDED'
           ? Math.max(0, sale.amount - commissionAmount)
           : Math.max(0, sale.amount - (sale.commission && sale.commission.status !== 'CANCELED' ? commissionAmount : 0));
 
@@ -202,7 +213,11 @@ export class StatementService {
           id: `sale:${sale.id}`,
           date: sale.createdAt,
           type: 'SALE',
-          description: `Venda de ${sale.product.name}` + (commissionAmount > 0 ? ' (líquido, já abatida a comissão do afiliado)' : ''),
+          description:
+            `Venda de ${sale.product.name}` +
+            (platformFeeAmount > 0 || commissionAmount > 0
+              ? ' (líquido, já abatidas a taxa da plataforma e a comissão do afiliado)'
+              : ''),
           amount: net,
           status: sale.order.status === 'REFUNDED' ? 'REFUNDED' : sale.createdAt <= guaranteeCutoff ? 'AVAILABLE' : 'PENDING',
           referenceType: 'order',
@@ -211,6 +226,7 @@ export class StatementService {
           productName: sale.product.name,
           grossAmount: sale.amount,
           commissionAmount,
+          platformFeeAmount,
         });
       }
 
@@ -355,7 +371,7 @@ export class StatementService {
     yield csvHeaderLine([
       'data', 'tipo', 'descricao', 'valor_brl', 'status',
       'referencia_tipo', 'referencia_id', 'pedido_id', 'produto',
-      'valor_bruto_brl', 'comissao_afiliado_brl', 'valor_solicitado_brl',
+      'valor_bruto_brl', 'comissao_afiliado_brl', 'taxa_plataforma_brl', 'valor_solicitado_brl',
     ]);
     const CHUNK = 1000;
     for (let i = 0; i < lines.length; i += CHUNK) {
@@ -367,6 +383,7 @@ export class StatementService {
             line.referenceType, line.referenceId, line.orderId ?? '', line.productName ?? '',
             line.grossAmount !== undefined ? centsToDecimal(line.grossAmount) : '',
             line.commissionAmount !== undefined ? centsToDecimal(line.commissionAmount) : '',
+            line.platformFeeAmount !== undefined ? centsToDecimal(line.platformFeeAmount) : '',
             line.requestedAmount !== undefined ? centsToDecimal(line.requestedAmount) : '',
           ]),
         )

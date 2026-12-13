@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import styles from "./Admin.module.css";
 import PaginationControls from "../components/PaginationControls";
 import AdminMetrics from "../components/AdminMetrics";
+import AdminAnalytics from "../components/AdminAnalytics";
 import { apiErrorMessage } from "../../lib/api-error";
 
 const API =
@@ -442,6 +443,7 @@ export default function AdminPage() {
             </div>
 
             <AdminMetrics token={token} />
+            <AdminAnalytics token={token} />
 
             <section className={styles.productsSection}>
               <div className={styles.productsHeader}>

@@ -6,6 +6,8 @@ import { MailService } from '../mail/mail.service';
 import { ListQueryDto, paginate } from '../../common/pagination';
 import { LEGAL_VERSIONS } from '../../common/legal';
 import { toCsv } from '../../common/csv/csv';
+import { INVALID_DOCUMENT_MESSAGE, maskDocument, parseDocument } from '../../common/document';
+import { missingPayoutData } from '../../common/payout-data';
 import {
   decryptSecret, encryptSecret, generateRecoveryCodes, generateTotpSecret,
   hashRecoveryCode, otpauthUrl, verifyTotp,
@@ -72,11 +74,98 @@ export class AccountService {
       select: {
         id: true, name: true, email: true, status: true, roles: true,
         emailVerifiedAt: true, pendingEmail: true, totpEnabledAt: true, createdAt: true,
-        profile: { select: { name: true, bio: true, avatarUrl: true, phone: true } },
+        profile: {
+          select: {
+            name: true, bio: true, avatarUrl: true, phone: true,
+            legalName: true, document: true, birthDate: true, zipCode: true,
+            street: true, addressNumber: true, complement: true,
+            neighborhood: true, city: true, state: true, pixKey: true,
+          },
+        },
       },
     });
     if (!user) throw new NotFoundException('Conta não encontrada.');
-    return user;
+    const { profile, ...rest } = user;
+    return {
+      ...rest,
+      profile: profile
+        ? { name: profile.name, bio: profile.bio, avatarUrl: profile.avatarUrl, phone: profile.phone }
+        : null,
+      payoutData: this.payoutDataView(profile),
+    };
+  }
+
+  /** Dados de recebimento do próprio dono: documento mascarado. */
+  private payoutDataView(profile: any) {
+    const missing = missingPayoutData(profile);
+    return {
+      complete: missing.length === 0,
+      missing,
+      legalName: profile?.legalName ?? null,
+      documentMasked: maskDocument(profile?.document),
+      documentType: parseDocument(profile?.document)?.type ?? null,
+      birthDate: profile?.birthDate ?? null,
+      zipCode: profile?.zipCode ?? null,
+      street: profile?.street ?? null,
+      addressNumber: profile?.addressNumber ?? null,
+      complement: profile?.complement ?? null,
+      neighborhood: profile?.neighborhood ?? null,
+      city: profile?.city ?? null,
+      state: profile?.state ?? null,
+      pixKey: profile?.pixKey ?? null,
+    };
+  }
+
+  async payoutData(userId: string) {
+    const profile = await this.prisma.profile.findUnique({ where: { userId } });
+    return this.payoutDataView(profile);
+  }
+
+  /**
+   * Salva os dados de recebimento (produtor/afiliado). Valida o
+   * documento pelos dígitos verificadores e guarda só os dígitos.
+   * Aceita preenchimento parcial; a resposta diz o que ainda falta
+   * para poder sacar.
+   */
+  async updatePayoutData(userId: string, dto: Record<string, unknown>) {
+    const text = (key: string, max: number) => {
+      const value = dto[key];
+      if (value === undefined) return undefined;
+      const trimmed = String(value ?? '').trim().slice(0, max);
+      return trimmed || null;
+    };
+    const data: Record<string, unknown> = {
+      legalName: text('legalName', 160),
+      zipCode: text('zipCode', 12)?.replace(/\D/g, '') || (dto.zipCode === undefined ? undefined : null),
+      street: text('street', 200),
+      addressNumber: text('addressNumber', 20),
+      complement: text('complement', 120),
+      neighborhood: text('neighborhood', 120),
+      city: text('city', 120),
+      state: text('state', 2)?.toUpperCase(),
+      pixKey: text('pixKey', 200),
+    };
+    if (dto.document !== undefined) {
+      const document = parseDocument(dto.document);
+      if (!document) throw new BadRequestException(INVALID_DOCUMENT_MESSAGE);
+      data.document = document.digits;
+    }
+    if (dto.birthDate !== undefined) {
+      const birthDate = dto.birthDate ? new Date(String(dto.birthDate)) : null;
+      if (birthDate && (Number.isNaN(birthDate.getTime()) || birthDate > new Date())) {
+        throw new BadRequestException('Informe uma data de nascimento válida.');
+      }
+      data.birthDate = birthDate;
+    }
+    for (const key of Object.keys(data)) {
+      if (data[key] === undefined) delete data[key];
+    }
+    const profile = await this.prisma.profile.upsert({
+      where: { userId },
+      update: data as any,
+      create: { userId, ...(data as any) },
+    });
+    return this.payoutDataView(profile);
   }
 
   async updateProfile(userId: string, dto: { name?: string; bio?: string; phone?: string; avatarUrl?: string }) {
@@ -318,7 +407,12 @@ export class AccountService {
       }),
       this.prisma.profile.updateMany({
         where: { userId },
-        data: { name: null, bio: null, phone: null, avatarUrl: null },
+        data: {
+          name: null, bio: null, phone: null, avatarUrl: null,
+          legalName: null, document: null, birthDate: null, zipCode: null,
+          street: null, addressNumber: null, complement: null,
+          neighborhood: null, city: null, state: null, pixKey: null,
+        },
       }),
       this.prisma.customer.updateMany({
         where: { userId },
@@ -399,7 +493,11 @@ export class AccountService {
     ] = await Promise.all([
       this.prisma.profile.findUnique({
         where: { userId },
-        select: { name: true, bio: true, avatarUrl: true, phone: true, createdAt: true, updatedAt: true },
+        select: {
+          name: true, bio: true, avatarUrl: true, phone: true, createdAt: true, updatedAt: true,
+          legalName: true, document: true, birthDate: true, zipCode: true, street: true,
+          addressNumber: true, complement: true, neighborhood: true, city: true, state: true, pixKey: true,
+        },
       }),
       this.prisma.paymentAccount.findUnique({
         where: { userId },

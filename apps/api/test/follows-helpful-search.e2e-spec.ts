@@ -49,7 +49,7 @@ describe('TZ seguir produtor, voto útil e busca (e2e)', () => {
   async function buyAndReview(token: string, email: string, name: string, rating: number) {
     const order = await req('/checkout/orders', {
       method: 'POST', token,
-      body: { slug, name, email, method: 'pix' },
+      body: { slug, name, email, method: 'pix', document: '52998224725' },
     });
     expect(order.status).toBe(201);
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });

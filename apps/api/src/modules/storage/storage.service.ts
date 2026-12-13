@@ -38,6 +38,20 @@ export class StorageService {
 
   async save(buffer: Buffer, originalName: string, mimeType: string) {
     if (buffer.length > this.maxBytes) throw new BadRequestException('Arquivo excede o limite permitido.');
+    // Produto digital não precisa de executável nem de página web:
+    // bloquear evita malware e XSS via arquivo entregue ao comprador.
+    const extension = (originalName.split('.').pop() ?? '').toLowerCase();
+    const blockedExtensions = new Set([
+      'exe', 'dll', 'bat', 'cmd', 'sh', 'ps1', 'msi', 'com', 'scr',
+      'html', 'htm', 'xhtml', 'svg', 'js', 'mjs', 'php', 'jsp', 'asp', 'aspx',
+    ]);
+    const blockedMimes = new Set([
+      'text/html', 'image/svg+xml', 'application/x-msdownload',
+      'application/x-sh', 'text/javascript', 'application/javascript',
+    ]);
+    if (blockedExtensions.has(extension) || blockedMimes.has(String(mimeType).toLowerCase())) {
+      throw new BadRequestException('Tipo de arquivo não permitido. Envie o produto em PDF, ZIP, vídeo, áudio ou documento.');
+    }
     const safe = originalName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const key = `${randomUUID()}-${createHash('sha256').update(buffer).digest('hex').slice(0,16)}-${safe}`;
 

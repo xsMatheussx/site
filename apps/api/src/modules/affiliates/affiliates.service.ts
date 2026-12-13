@@ -15,6 +15,7 @@ import { ListQueryDto, emptyPage, paginate } from '../../common/pagination';
 import { commissionGuaranteeDays } from '../../common/commission';
 import { SettingsService } from '../settings/settings.service';
 import { NotificationsService, brl } from '../notifications/notifications.service';
+import { missingPayoutData, missingPayoutDataMessage } from '../../common/payout-data';
 
 @Injectable()
 export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
@@ -111,7 +112,10 @@ export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
     this.assertAffiliate(roles);
     await this.releaseDueCommissions();
     const affiliate = await this.affiliateFor(userId);
-    const zero = { pending: 0, available: 0, reserved: 0, paid: 0, guaranteeDays: commissionGuaranteeDays(), nextReleaseAt: null as Date | null };
+    const profile = await this.prisma.profile.findUnique({ where: { userId } });
+    const missing = missingPayoutData(profile);
+    const payoutData = { payoutDataComplete: missing.length === 0, payoutDataMissing: missing };
+    const zero = { pending: 0, available: 0, reserved: 0, paid: 0, guaranteeDays: commissionGuaranteeDays(), nextReleaseAt: null as Date | null, ...payoutData };
     if (!affiliate) return zero;
     const [pending, availableRows, paid, next] = await Promise.all([
       this.prisma.commission.aggregate({ where: { affiliateId: affiliate.id, status: 'PENDING' }, _sum: { amount: true } }),
@@ -150,6 +154,7 @@ export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
       nextReleaseAt: next
         ? (next.availableAt ?? new Date(next.createdAt.getTime() + commissionGuaranteeDays() * 86400000))
         : null,
+      ...payoutData,
     };
   }
 
@@ -166,6 +171,14 @@ export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
     await this.releaseDueCommissions();
     const affiliate = await this.affiliateFor(userId);
     if (!affiliate) throw new BadRequestException('Ative seu perfil de afiliado.');
+    // Sem dados de recebimento completos (CPF/CNPJ, endereço,
+    // chave Pix) o saque é bloqueado dizendo o que falta.
+    const profile = await this.prisma.profile.findUnique({ where: { userId } });
+    const missing = missingPayoutData(profile, pixKey);
+    if (missing.length > 0) {
+      throw new BadRequestException(missingPayoutDataMessage(missing));
+    }
+    const effectivePixKey = pixKey?.trim() || profile?.pixKey || null;
     return this.prisma.$transaction(async (tx) => {
       const open = await tx.payoutRequest.findFirst({
         where: { affiliateId: affiliate.id, kind: 'AFFILIATE', status: { in: ['REQUESTED', 'APPROVED'] } },
@@ -187,7 +200,7 @@ export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException('Valor maior que o saldo disponível para saque.');
       }
       const payout = await tx.payoutRequest.create({
-        data: { kind: 'AFFILIATE', affiliateId: affiliate.id, amount: value, pixKey: pixKey?.trim() || null },
+        data: { kind: 'AFFILIATE', affiliateId: affiliate.id, amount: value, pixKey: effectivePixKey },
       });
       // Reserva as comissões mais antigas até cobrir o valor; a última
       // pode ficar parcialmente reservada (reservedAmount), e o restante

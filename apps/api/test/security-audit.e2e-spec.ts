@@ -102,7 +102,7 @@ describe('TZ auditoria de segurança (e2e)', () => {
     const guestEmail = `sec-guest-${suffix}@tz.test`;
     const order = await req('/checkout/orders', {
       method: 'POST',
-      body: { slug, name: 'Convidado Sec', email: guestEmail, method: 'pix', affiliateCode },
+      body: { slug, name: 'Convidado Sec', email: guestEmail, method: 'pix', document: '52998224725', affiliateCode },
     });
     expect(order.status).toBe(201);
     expect(order.json.checkoutToken).toBeTruthy();
@@ -158,7 +158,7 @@ describe('TZ auditoria de segurança (e2e)', () => {
     const victimEmail = `sec-vitima-${suffix}@tz.test`;
     const order = await req('/checkout/orders', {
       method: 'POST',
-      body: { slug, name: 'Vítima Sec', email: victimEmail, method: 'pix' },
+      body: { slug, name: 'Vítima Sec', email: victimEmail, method: 'pix', document: '52998224725' },
     });
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, {
       method: 'POST', body: { checkoutToken: order.json.checkoutToken },
@@ -178,7 +178,7 @@ describe('TZ auditoria de segurança (e2e)', () => {
     // Checkout logado informando e-mail alheio também não vincula.
     const order2 = await req('/checkout/orders', {
       method: 'POST', token: attackerToken,
-      body: { slug, name: 'Atacante', email: victimEmail, method: 'pix' },
+      body: { slug, name: 'Atacante', email: victimEmail, method: 'pix', document: '52998224725' },
     });
     expect(order2.status).toBe(201);
     const customer = await prisma.customer.findFirst({ where: { email: victimEmail } });
@@ -211,14 +211,14 @@ describe('TZ auditoria de segurança (e2e)', () => {
     });
     const wrongProduct = await req('/checkout/orders', {
       method: 'POST',
-      body: { slug: slug2, name: 'Comprador', email: `sec-comp-${suffix}@tz.test`, method: 'pix', affiliateCode },
+      body: { slug: slug2, name: 'Comprador', email: `sec-comp-${suffix}@tz.test`, method: 'pix', document: '52998224725', affiliateCode },
     });
     expect(wrongProduct.status).toBe(400);
 
     // Afiliado comprando pelo próprio link.
     const selfBuy = await req('/checkout/orders', {
       method: 'POST', token: affiliateToken,
-      body: { slug, name: 'Afiliado Sec', email: `sec-aff-${suffix}@tz.test`, method: 'pix', affiliateCode },
+      body: { slug, name: 'Afiliado Sec', email: `sec-aff-${suffix}@tz.test`, method: 'pix', document: '52998224725', affiliateCode },
     });
     expect(selfBuy.status).toBe(400);
   });

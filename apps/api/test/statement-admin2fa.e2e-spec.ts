@@ -50,13 +50,15 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     return (await login(email)).json.accessToken as string;
   }
 
-  /** Venda de R$ 100 com comissão de 50%: produtor e afiliado ficam com 5000 cada. */
+  /** Venda Pix de R$ 100: taxa 689, comissão 4655, produtor 4656. */
   async function makeSale(tag: string) {
     const producerEmail = `ext-prod-${tag}-${suffix}@tz.test`;
     await register(producerEmail, 'Produtor Extrato');
     let producerToken = await relogin(producerEmail);
+    await fillPayoutData(producerToken);
     await req('/users/me/producer', { method: 'POST', token: producerToken, body: {} });
     producerToken = await relogin(producerEmail);
+    await fillPayoutData(producerToken);
     const slug = `extrato-${tag}-${suffix}`;
     const created = await req('/products', {
       method: 'POST',
@@ -76,8 +78,10 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     const affiliateEmail = `ext-afil-${tag}-${suffix}@tz.test`;
     await register(affiliateEmail, 'Afiliado Extrato');
     let affiliateToken = await relogin(affiliateEmail);
+    await fillPayoutData(affiliateToken);
     await req('/affiliates/enable', { method: 'POST', token: affiliateToken, body: {} });
     affiliateToken = await relogin(affiliateEmail);
+    await fillPayoutData(affiliateToken);
     await req(`/affiliates/programs/${program.json.id}/apply`, { method: 'POST', token: affiliateToken, body: {} });
     const link = await req(`/affiliates/programs/${program.json.id}/link`, { method: 'POST', token: affiliateToken, body: {} });
 
@@ -87,7 +91,7 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     const order = await req('/checkout/orders', {
       method: 'POST',
       token: buyerToken,
-      body: { slug, name: 'Comprador Extrato', email: buyerEmail, method: 'pix', affiliateCode: link.json.code },
+      body: { slug, name: 'Comprador Extrato', email: buyerEmail, method: 'pix', document: '52998224725', affiliateCode: link.json.code },
     });
     expect(order.status).toBe(201);
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });
@@ -123,6 +127,21 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     await app?.close();
   });
 
+
+  async function fillPayoutData(token: string) {
+    const res = await req('/account/payout-data', {
+      method: 'PATCH', token,
+      body: {
+        legalName: 'Pessoa Teste da Silva', document: '52998224725',
+        birthDate: '1990-05-10', zipCode: '90010000', street: 'Rua Teste',
+        addressNumber: '123', neighborhood: 'Centro', city: 'Porto Alegre',
+        state: 'RS', pixKey: 'receber@pix.test',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.json.complete).toBe(true);
+  }
+
   it('extrato do produtor: venda líquida, saque pago/recusado, resumo e período', async () => {
     const sale = await makeSale('produtor');
     // Envelhece a venda p/ fora da garantia (saldo liberado p/ saque).
@@ -153,15 +172,15 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
 
     const saleLine = lines.find((l: any) => l.type === 'SALE');
     expect(saleLine).toMatchObject({
-      amount: 5000, grossAmount: 10000, commissionAmount: 5000,
+      amount: 4656, grossAmount: 10000, commissionAmount: 4655, platformFeeAmount: 689,
       status: 'AVAILABLE', referenceType: 'order', referenceId: sale.orderId,
     });
     // Sem dupla contagem: nenhuma linha de comissão p/ o produtor.
     expect(lines.some((l: any) => l.type === 'COMMISSION')).toBe(false);
     expect(lines.find((l: any) => l.type === 'PAYOUT_PAID')).toMatchObject({ amount: -2000, requestedAmount: 2000 });
     expect(lines.find((l: any) => l.type === 'PAYOUT_REJECTED')).toMatchObject({ amount: 0, requestedAmount: 1000 });
-    expect(statement.json.summary).toMatchObject({ credits: 5000, debits: -2000, netMovement: 3000 });
-    expect(statement.json.summary.byType.SALE).toEqual({ count: 1, amount: 5000 });
+    expect(statement.json.summary).toMatchObject({ credits: 4656, debits: -2000, netMovement: 2656 });
+    expect(statement.json.summary.byType.SALE).toEqual({ count: 1, amount: 4656 });
     expect(statement.json.meta.total).toBe(lines.length);
 
     // Filtro por período: janela que só contém a venda (30 dias atrás).
@@ -170,7 +189,7 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     const filtered = await req(`/finance/statement/producer?from=${from}&to=${to}`, { token: sale.producerToken });
     expect(filtered.status).toBe(200);
     expect(filtered.json.data.map((l: any) => l.type)).toEqual(['SALE']);
-    expect(filtered.json.summary.netMovement).toBe(5000);
+    expect(filtered.json.summary.netMovement).toBe(4656);
 
     // Período futuro: vazio. Datas inválidas: 400.
     const future = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
@@ -185,7 +204,7 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     expect(page1.json.data).toHaveLength(2);
     expect(page1.json.meta).toMatchObject({ page: 1, limit: 2, total: 3, pages: 2 });
     // Resumo é do período inteiro, não só da página.
-    expect(page1.json.summary.netMovement).toBe(3000);
+    expect(page1.json.summary.netMovement).toBe(2656);
   });
 
   it('extrato do afiliado: comissão liberada e saque pago', async () => {
@@ -204,9 +223,9 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     const statement = await req('/finance/statement/affiliate', { token: sale.affiliateToken });
     expect(statement.status).toBe(200);
     const commission = statement.json.data.find((l: any) => l.type === 'COMMISSION');
-    expect(commission).toMatchObject({ amount: 5000, status: 'AVAILABLE', orderId: sale.orderId });
+    expect(commission).toMatchObject({ amount: 4655, status: 'AVAILABLE', orderId: sale.orderId });
     expect(statement.json.data.find((l: any) => l.type === 'PAYOUT_PAID')).toMatchObject({ amount: -1500 });
-    expect(statement.json.summary).toMatchObject({ credits: 5000, debits: -1500, netMovement: 3500 });
+    expect(statement.json.summary).toMatchObject({ credits: 4655, debits: -1500, netMovement: 3155 });
   });
 
   it('reembolso: reversão no extrato do produtor e comissão cancelada no do afiliado', async () => {
@@ -218,13 +237,13 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     expect([200, 201]).toContain(refund.status);
 
     const producer = await req('/finance/statement/producer', { token: sale.producerToken });
-    expect(producer.json.data.find((l: any) => l.type === 'SALE')).toMatchObject({ amount: 5000, status: 'REFUNDED' });
-    expect(producer.json.data.find((l: any) => l.type === 'REFUND')).toMatchObject({ amount: -5000, orderId: sale.orderId });
+    expect(producer.json.data.find((l: any) => l.type === 'SALE')).toMatchObject({ amount: 4656, status: 'REFUNDED' });
+    expect(producer.json.data.find((l: any) => l.type === 'REFUND')).toMatchObject({ amount: -4656, orderId: sale.orderId });
     expect(producer.json.summary.netMovement).toBe(0);
 
     const affiliate = await req('/finance/statement/affiliate', { token: sale.affiliateToken });
-    expect(affiliate.json.data.find((l: any) => l.type === 'COMMISSION')).toMatchObject({ amount: 5000 });
-    expect(affiliate.json.data.find((l: any) => l.type === 'COMMISSION_REVERSED')).toMatchObject({ amount: -5000 });
+    expect(affiliate.json.data.find((l: any) => l.type === 'COMMISSION')).toMatchObject({ amount: 4655 });
+    expect(affiliate.json.data.find((l: any) => l.type === 'COMMISSION_REVERSED')).toMatchObject({ amount: -4655 });
     expect(affiliate.json.summary.netMovement).toBe(0);
   });
 
@@ -237,7 +256,9 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     expect(producerCsv.headers.get('content-disposition')).toContain('tz-extrato-produtor.csv');
     expect(producerCsv.text).toContain('data,tipo,descricao,valor_brl');
     expect(producerCsv.text).toContain('SALE');
-    expect(producerCsv.text).toContain('50.00');
+    expect(producerCsv.text).toContain('46.56');
+    expect(producerCsv.text).toContain('taxa_plataforma_brl');
+    expect(producerCsv.text).toContain('6.89');
     expect(producerCsv.text).toContain(sale.orderId);
 
     const affiliateCsv = await req('/finance/statement/affiliate.csv', { token: sale.affiliateToken });

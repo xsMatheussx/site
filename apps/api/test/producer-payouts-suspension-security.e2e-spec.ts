@@ -38,12 +38,13 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     return login.json.accessToken as string;
   }
 
-  /** Venda de R$ 100 com comissão de 50%: produtor e afiliado ficam com 5000 cada. */
+  /** Venda Pix de R$ 100: taxa 689, comissão 50% do líquido = 4655, produtor = 4656. */
   async function makeSale(tag: string) {
     const producerEmail = `prod2-${tag}-${suffix}@tz.test`;
     let producerToken = await registerAndLogin(producerEmail, 'Produtor Saque');
     await req('/users/me/producer', { method: 'POST', token: producerToken, body: {} });
     producerToken = await relogin(producerEmail);
+    await fillPayoutData(producerToken);
     const slug = `saque-${tag}-${suffix}`;
     const created = await req('/products', {
       method: 'POST', token: producerToken,
@@ -62,6 +63,7 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     let affiliateToken = await registerAndLogin(affiliateEmail, 'Afiliado Saque');
     await req('/affiliates/enable', { method: 'POST', token: affiliateToken, body: {} });
     affiliateToken = await relogin(affiliateEmail);
+    await fillPayoutData(affiliateToken);
     await req(`/affiliates/programs/${program.json.id}/apply`, { method: 'POST', token: affiliateToken, body: {} });
     const link = await req(`/affiliates/programs/${program.json.id}/link`, { method: 'POST', token: affiliateToken, body: {} });
 
@@ -69,7 +71,7 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     const buyerToken = await registerAndLogin(buyerEmail, 'Comprador Saque');
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Saque', email: buyerEmail, method: 'pix', affiliateCode: link.json.code },
+      body: { slug, name: 'Comprador Saque', email: buyerEmail, method: 'pix', document: '52998224725', affiliateCode: link.json.code },
     });
     expect(order.status).toBe(201);
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });
@@ -106,22 +108,37 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     await app?.close();
   });
 
+
+  async function fillPayoutData(token: string) {
+    const res = await req('/account/payout-data', {
+      method: 'PATCH', token,
+      body: {
+        legalName: 'Pessoa Teste da Silva', document: '52998224725',
+        birthDate: '1990-05-10', zipCode: '90010000', street: 'Rua Teste',
+        addressNumber: '123', neighborhood: 'Centro', city: 'Porto Alegre',
+        state: 'RS', pixKey: 'receber@pix.test',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.json.complete).toBe(true);
+  }
+
   it('produtor: saldo em garantia, saque parcial, aprovação manual e recusa devolve', async () => {
     const sale = await makeSale('produtor');
 
     const pending = await req('/producer/balance', { token: sale.producerToken });
     expect(pending.status).toBe(200);
-    expect(pending.json).toMatchObject({ pending: 5000, available: 0, reserved: 0, paid: 0 });
+    expect(pending.json).toMatchObject({ pending: 4656, available: 0, reserved: 0, paid: 0 });
     expect(pending.json.nextReleaseAt).toBeTruthy();
     // Sem saldo liberado, saque é recusado.
     expect((await req('/producer/payouts', { method: 'POST', token: sale.producerToken, body: {} })).status).toBe(400);
 
     await backdateSale(sale.orderId);
     const released = await req('/producer/balance', { token: sale.producerToken });
-    expect(released.json).toMatchObject({ pending: 0, released: 5000, available: 5000 });
+    expect(released.json).toMatchObject({ pending: 0, released: 4656, available: 4656 });
 
     // Parcial acima do saldo e valor inválido são recusados.
-    expect((await req('/producer/payouts', { method: 'POST', token: sale.producerToken, body: { amount: 5001 } })).status).toBe(400);
+    expect((await req('/producer/payouts', { method: 'POST', token: sale.producerToken, body: { amount: 4657 } })).status).toBe(400);
     expect((await req('/producer/payouts', { method: 'POST', token: sale.producerToken, body: { amount: -100 } })).status).toBe(400);
 
     const partial = await req('/producer/payouts', {
@@ -132,7 +149,7 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     // Segunda solicitação aberta é conflito.
     expect((await req('/producer/payouts', { method: 'POST', token: sale.producerToken, body: { amount: 100 } })).status).toBe(409);
     expect((await req('/producer/balance', { token: sale.producerToken })).json)
-      .toMatchObject({ available: 3000, reserved: 2000, paid: 0 });
+      .toMatchObject({ available: 2656, reserved: 2000, paid: 0 });
 
     // Marcar pago sem aprovar é conflito; fluxo manual completo funciona.
     expect((await req(`/admin/payouts/${partial.json.id}/mark-paid`, { method: 'POST', token: adminToken, body: {} })).status).toBe(409);
@@ -141,17 +158,17 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     expect(paid.json).toMatchObject({ status: 'PAID' });
     expect(paid.json.paidAt).toBeTruthy();
     expect((await req('/producer/balance', { token: sale.producerToken })).json)
-      .toMatchObject({ available: 3000, reserved: 0, paid: 2000 });
+      .toMatchObject({ available: 2656, reserved: 0, paid: 2000 });
 
     // Restante: recusa devolve o saldo integralmente.
     const rest = await req('/producer/payouts', { method: 'POST', token: sale.producerToken, body: {} });
-    expect(rest.json).toMatchObject({ amount: 3000, status: 'REQUESTED' });
+    expect(rest.json).toMatchObject({ amount: 2656, status: 'REQUESTED' });
     const rejected = await req(`/admin/payouts/${rest.json.id}/reject`, {
       method: 'POST', token: adminToken, body: { reason: 'Chave Pix inválida' },
     });
     expect(rejected.json).toMatchObject({ status: 'REJECTED', rejectionReason: 'Chave Pix inválida' });
     expect((await req('/producer/balance', { token: sale.producerToken })).json)
-      .toMatchObject({ available: 3000, reserved: 0, paid: 2000 });
+      .toMatchObject({ available: 2656, reserved: 0, paid: 2000 });
     expect((await req('/producer/payouts', { token: sale.producerToken })).json.meta.total).toBe(2);
 
     // Audit log registra solicitação e pagamento do produtor.
@@ -165,7 +182,7 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
   it('afiliado: saque parcial baixa só o valor pago e o resto volta ao saldo', async () => {
     const sale = await makeSale('parcial');
     await backdateSale(sale.orderId);
-    expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json.available).toBe(5000);
+    expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json.available).toBe(4655);
 
     const partial = await req('/affiliates/payouts', {
       method: 'POST', token: sale.affiliateToken, body: { pixKey: 'afil@pix.test', amount: 2000 },
@@ -173,27 +190,27 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     expect(partial.status).toBe(201);
     expect(partial.json).toMatchObject({ kind: 'AFFILIATE', amount: 2000, status: 'REQUESTED' });
     expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json)
-      .toMatchObject({ available: 3000, reserved: 2000, paid: 0 });
+      .toMatchObject({ available: 2655, reserved: 2000, paid: 0 });
 
     await req(`/admin/payouts/${partial.json.id}/approve`, { method: 'POST', token: adminToken, body: {} });
     const paid = await req(`/admin/payouts/${partial.json.id}/mark-paid`, { method: 'POST', token: adminToken, body: {} });
     expect(paid.json.status).toBe('PAID');
     expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json)
-      .toMatchObject({ available: 3000, reserved: 0, paid: 2000 });
+      .toMatchObject({ available: 2655, reserved: 0, paid: 2000 });
 
     // O restante continua sacável (total).
     const rest = await req('/affiliates/payouts', { method: 'POST', token: sale.affiliateToken, body: {} });
-    expect(rest.json).toMatchObject({ amount: 3000, status: 'REQUESTED' });
+    expect(rest.json).toMatchObject({ amount: 2655, status: 'REQUESTED' });
     await req(`/admin/payouts/${rest.json.id}/reject`, { method: 'POST', token: adminToken, body: { reason: 'teste' } });
     expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json)
-      .toMatchObject({ available: 3000, reserved: 0, paid: 2000 });
+      .toMatchObject({ available: 2655, reserved: 0, paid: 2000 });
   }, 90000);
 
   it('reembolso após solicitação reduz saldo e admin não aprova saque sem cobertura', async () => {
     const sale = await makeSale('cobertura');
     await backdateSale(sale.orderId);
     const payout = await req('/producer/payouts', { method: 'POST', token: sale.producerToken, body: {} });
-    expect(payout.json.amount).toBe(5000);
+    expect(payout.json.amount).toBe(4656);
 
     const payment = await prisma.payment.findUnique({ where: { orderId: sale.orderId } });
     const refund = await req(`/finance/payments/${payment!.id}/refund`, {
@@ -202,7 +219,7 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     expect([200, 201]).toContain(refund.status);
 
     expect((await req('/producer/balance', { token: sale.producerToken })).json)
-      .toMatchObject({ released: 0, available: 0, reserved: 5000, paid: 0 });
+      .toMatchObject({ released: 0, available: 0, reserved: 4656, paid: 0 });
     expect((await req(`/admin/payouts/${payout.json.id}/approve`, { method: 'POST', token: adminToken, body: {} })).status).toBe(409);
     // Recusar continua possível e limpa a reserva.
     const rejected = await req(`/admin/payouts/${payout.json.id}/reject`, {
@@ -286,6 +303,7 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
     let producerToken = await registerAndLogin(producerEmail, 'Produtor Cupom');
     await req('/users/me/producer', { method: 'POST', token: producerToken, body: {} });
     producerToken = await relogin(producerEmail);
+    await fillPayoutData(producerToken);
     const slug = `cupom-concorrencia-${suffix}`;
     const created = await req('/products', {
       method: 'POST', token: producerToken,
@@ -308,7 +326,7 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
             slug,
             name: `Comprador ${i}`,
             email: `cupom-${i}-${suffix}@tz.test`,
-            method: 'pix',
+            method: 'pix', document: '52998224725',
             couponCode: 'UNICO50',
           },
         }),

@@ -6,6 +6,7 @@ import { useStoredToken } from "./useStoredToken";
 import styles from "./SectionView.module.css";
 import TotpQrCode from "./TotpQrCode";
 import { apiErrorMessage } from "../../lib/api-error";
+import { isValidDocument, maskDocumentInput, onlyDigits } from "../../lib/document";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
 
@@ -17,6 +18,23 @@ type Account = {
   pendingEmail?: string | null;
   totpEnabledAt?: string | null;
   profile?: { name?: string | null; bio?: string | null; phone?: string | null; avatarUrl?: string | null } | null;
+  payoutData?: PayoutData | null;
+};
+
+type PayoutData = {
+  complete: boolean;
+  missing: { field: string; label: string }[];
+  legalName?: string | null;
+  documentMasked?: string | null;
+  birthDate?: string | null;
+  zipCode?: string | null;
+  street?: string | null;
+  addressNumber?: string | null;
+  complement?: string | null;
+  neighborhood?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pixKey?: string | null;
 };
 
 type Session = { id: string; createdAt: string; expiresAt: string };
@@ -61,6 +79,10 @@ export default function AccountSettings({ section }: { section: string }) {
   const [deleteForm, setDeleteForm] = useState({ currentPassword: "", confirm: "" });
   const [consents, setConsents] = useState<Consent[]>([]);
   const [exportPassword, setExportPassword] = useState("");
+  const [payoutForm, setPayoutForm] = useState({
+    legalName: "", document: "", birthDate: "", zipCode: "", street: "",
+    addressNumber: "", complement: "", neighborhood: "", city: "", state: "", pixKey: "",
+  });
 
   useEffect(() => {
     if (!token) return;
@@ -83,6 +105,22 @@ export default function AccountSettings({ section }: { section: string }) {
         setAccount(me);
         setSessions(sessionList);
         setForm({ name: me.name || "", bio: me.profile?.bio || "", phone: me.profile?.phone || "" });
+        const pd = me.payoutData;
+        if (pd) {
+          setPayoutForm({
+            legalName: pd.legalName || "",
+            document: "",
+            birthDate: pd.birthDate ? String(pd.birthDate).slice(0, 10) : "",
+            zipCode: pd.zipCode || "",
+            street: pd.street || "",
+            addressNumber: pd.addressNumber || "",
+            complement: pd.complement || "",
+            neighborhood: pd.neighborhood || "",
+            city: pd.city || "",
+            state: pd.state || "",
+            pixKey: pd.pixKey || "",
+          });
+        }
       })
       .catch((err) => {
         if (active) setError(err?.message || "Não foi possível carregar sua conta. Tente novamente.");
@@ -123,6 +161,25 @@ export default function AccountSettings({ section }: { section: string }) {
       "Perfil atualizado.",
     );
     if (updated) setAccount(updated);
+  }
+
+  async function savePayoutData() {
+    if (payoutForm.document && !isValidDocument(payoutForm.document)) {
+      setError("Informe um CPF ou CNPJ válido.");
+      return;
+    }
+    const body: Record<string, string> = { ...payoutForm };
+    if (payoutForm.document) body.document = onlyDigits(payoutForm.document);
+    else delete body.document;
+    const result = await call(
+      "/account/payout-data",
+      { method: "PATCH", body: JSON.stringify(body) },
+      "Dados de recebimento salvos.",
+    );
+    if (result) {
+      setAccount((current) => (current ? { ...current, payoutData: result } : current));
+      setPayoutForm((current) => ({ ...current, document: "" }));
+    }
   }
 
   async function changePassword() {
@@ -314,6 +371,76 @@ export default function AccountSettings({ section }: { section: string }) {
             </label>
             <button type="button" className={`${styles.button} ${styles.buttonPrimary}`} disabled={busy} onClick={() => void saveProfile()}>
               Salvar perfil
+            </button>
+          </div>
+        </section>
+      )}
+
+      {showProfile && (
+        <section className={styles.empty} style={{ textAlign: "left" }}>
+          <h2>Dados para receber (saque)</h2>
+          <p>
+            {account.payoutData?.complete
+              ? "Tudo preenchido: você já pode sacar suas vendas e comissões."
+              : `Para sacar, complete: ${(account.payoutData?.missing ?? []).map((m) => m.label).join(", ") || "seus dados de recebimento"}.`}
+            {account.payoutData?.documentMasked
+              ? ` Documento salvo: ${account.payoutData.documentMasked}.`
+              : ""}
+          </p>
+          <div style={{ display: "grid", gap: 12, maxWidth: 520 }}>
+            <label style={labelStyle}>
+              Nome completo ou razão social
+              <input style={inputStyle} autoComplete="name" value={payoutForm.legalName} onChange={(e) => setPayoutForm({ ...payoutForm, legalName: e.target.value })} />
+            </label>
+            <label style={labelStyle}>
+              CPF ou CNPJ
+              <input
+                style={inputStyle}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={account.payoutData?.documentMasked || "000.000.000-00"}
+                value={payoutForm.document}
+                onChange={(e) => setPayoutForm({ ...payoutForm, document: maskDocumentInput(e.target.value) })}
+              />
+            </label>
+            <label style={labelStyle}>
+              Data de nascimento (pessoa física)
+              <input style={inputStyle} type="date" value={payoutForm.birthDate} onChange={(e) => setPayoutForm({ ...payoutForm, birthDate: e.target.value })} />
+            </label>
+            <label style={labelStyle}>
+              CEP
+              <input style={inputStyle} inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" value={payoutForm.zipCode} onChange={(e) => setPayoutForm({ ...payoutForm, zipCode: onlyDigits(e.target.value).slice(0, 8) })} />
+            </label>
+            <label style={labelStyle}>
+              Rua/avenida
+              <input style={inputStyle} autoComplete="street-address" value={payoutForm.street} onChange={(e) => setPayoutForm({ ...payoutForm, street: e.target.value })} />
+            </label>
+            <label style={labelStyle}>
+              Número
+              <input style={inputStyle} inputMode="numeric" value={payoutForm.addressNumber} onChange={(e) => setPayoutForm({ ...payoutForm, addressNumber: e.target.value })} />
+            </label>
+            <label style={labelStyle}>
+              Complemento (opcional)
+              <input style={inputStyle} value={payoutForm.complement} onChange={(e) => setPayoutForm({ ...payoutForm, complement: e.target.value })} />
+            </label>
+            <label style={labelStyle}>
+              Bairro
+              <input style={inputStyle} value={payoutForm.neighborhood} onChange={(e) => setPayoutForm({ ...payoutForm, neighborhood: e.target.value })} />
+            </label>
+            <label style={labelStyle}>
+              Cidade
+              <input style={inputStyle} autoComplete="address-level2" value={payoutForm.city} onChange={(e) => setPayoutForm({ ...payoutForm, city: e.target.value })} />
+            </label>
+            <label style={labelStyle}>
+              UF
+              <input style={inputStyle} maxLength={2} autoComplete="address-level1" placeholder="RS" value={payoutForm.state} onChange={(e) => setPayoutForm({ ...payoutForm, state: e.target.value.toUpperCase() })} />
+            </label>
+            <label style={labelStyle}>
+              Chave Pix para receber
+              <input style={inputStyle} autoComplete="off" placeholder="e-mail, telefone, CPF/CNPJ ou chave aleatória" value={payoutForm.pixKey} onChange={(e) => setPayoutForm({ ...payoutForm, pixKey: e.target.value })} />
+            </label>
+            <button type="button" className={`${styles.button} ${styles.buttonPrimary}`} disabled={busy} onClick={() => void savePayoutData()}>
+              Salvar dados de recebimento
             </button>
           </div>
         </section>

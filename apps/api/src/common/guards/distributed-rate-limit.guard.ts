@@ -12,9 +12,11 @@ export class DistributedRateLimitGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<any>();
-    const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+    // req.ip já respeita TRUST_PROXY quando configurado; ler
+    // x-forwarded-for direto permitiria falsificar o IP e furar o limite.
+    const ip = String(req.ip || 'unknown').split(',')[0].trim();
     const route = String(req.route?.path || req.path || 'unknown');
-    const sensitive = /\/(auth|account)\//.test(route) || /checkout\/orders|delivery\/access|checkout\/quote/.test(route);
+    const sensitive = /\/(auth|account)\//.test(route) || /checkout\/orders|delivery\/access|checkout\/quote|analytics\/events/.test(route);
     const limit = sensitive ? 20 : 120;
     const key = `rl:${ip}:${route}`.replace(/[^a-zA-Z0-9:_-]/g, '_');
     try {

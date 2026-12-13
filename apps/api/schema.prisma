@@ -179,10 +179,25 @@ model Profile {
   bio       String?
   avatarUrl String?
   phone     String?
+  // Dados de recebimento (produtor/afiliado): obrigatórios para sacar.
+  // document guarda só os dígitos do CPF/CNPJ validado.
+  legalName     String?
+  document      String?
+  birthDate     DateTime?
+  zipCode       String?
+  street        String?
+  addressNumber String?
+  complement    String?
+  neighborhood  String?
+  city          String?
+  state         String?
+  pixKey        String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([document])
 }
 
 model Product {
@@ -421,6 +436,12 @@ model Sale {
   affiliateId     String?
   affiliateLinkId String?
   amount          Int
+  // Taxa da plataforma retida nesta venda e líquido do produtor
+  // (amount - platformFee - comissão do afiliado), em centavos.
+  // Vendas antigas (antes da taxa) ficam com 0 e o extrato recalcula
+  // o líquido como amount - comissão.
+  platformFee     Int      @default(0)
+  producerNet     Int      @default(0)
   status          String   @default("APPROVED")
   createdAt       DateTime @default(now())
 
@@ -917,4 +938,36 @@ model EmailOutbox {
 
   @@index([status, nextAttemptAt])
   @@index([createdAt])
+}
+
+enum VisitorEventType {
+  PAGE_VIEW
+  PRODUCT_VIEW
+  CHECKOUT_START
+  PURCHASE
+}
+
+// Analytics próprio de visitantes (LGPD): só grava com consentimento
+// do banner de cookies. Sem senha, sem dado sensível, sem IP cru:
+// ipHash usa sal diário (não dá para acompanhar a pessoa entre dias)
+// e visitorHash é hash de um id aleatório guardado no navegador.
+// Retenção curta: eventos antigos são apagados (ver AnalyticsService).
+model VisitorEvent {
+  id             String           @id @default(cuid())
+  type           VisitorEventType
+  path           String
+  productSlug    String?
+  referrerHost   String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  device         String
+  visitorHash    String
+  ipHash         String?
+  consentVersion String
+  createdAt      DateTime         @default(now())
+
+  @@index([createdAt])
+  @@index([type, createdAt])
+  @@index([productSlug, createdAt])
 }

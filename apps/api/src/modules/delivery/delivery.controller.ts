@@ -37,6 +37,7 @@ export class DeliveryController {
       return res.redirect(result.url);
     }
 
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader(
       'Content-Type',
       result.mimeType,
@@ -67,6 +68,7 @@ export class DeliveryController {
       return res.redirect(result.url);
     }
 
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader(
       'Content-Type',
       result.mimeType,

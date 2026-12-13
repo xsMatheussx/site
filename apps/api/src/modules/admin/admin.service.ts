@@ -5,6 +5,7 @@ import { ListQueryDto, paginate } from '../../common/pagination';
 import { SettingsService, ToggleKey } from '../settings/settings.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
 import { ProducerPayoutsService } from '../producer-payouts/producer-payouts.service';
+import { maskDocument } from '../../common/document';
 import { NotificationsService, brl } from '../notifications/notifications.service';
 import { MailService } from '../mail/mail.service';
 import { ADMIN_METRICS_TIMEZONE, metricsPeriod } from './admin-metrics';
@@ -98,7 +99,7 @@ export class AdminService {
         this.prisma.sale.aggregate({
           where: { createdAt: inPeriod },
           _count: { _all: true },
-          _sum: { amount: true },
+          _sum: { amount: true, platformFee: true, producerNet: true },
         }),
         this.prisma.sale.count({ where: { createdAt: inPeriod, affiliateId: { not: null } } }),
         this.prisma.affiliateClick.count({ where: { createdAt: inPeriod } }),
@@ -124,6 +125,9 @@ export class AdminService {
       totals: {
         sales,
         revenue,
+        // Receita da plataforma no período: taxa retida nas vendas.
+        platformFees: salesTotals._sum.platformFee ?? 0,
+        producerNet: salesTotals._sum.producerNet ?? 0,
         paidOrders,
         averageTicket: sales > 0 ? Math.round(revenue / sales) : null,
         newProducts,
@@ -195,7 +199,7 @@ export class AdminService {
         offer: { select: { id: true, name: true, price: true } },
         // Nunca expor rawResponse do gateway.
         payment: { select: { id: true, status: true, method: true, provider: true, amount: true, paidAt: true } },
-        sale: { select: { id: true, producerId: true, affiliateId: true, createdAt: true } },
+        sale: { select: { id: true, producerId: true, affiliateId: true, amount: true, platformFee: true, producerNet: true, createdAt: true } },
       },
       orderBy: { createdAt: 'desc' },
     }, query);
@@ -267,7 +271,7 @@ export class AdminService {
   async payouts(r: UserRole[], query: ListQueryDto) {
     this.ok(r);
     const term = query.q?.trim();
-    return paginate(this.prisma.payoutRequest as never, {
+    const page = await paginate(this.prisma.payoutRequest as never, {
       where: term
         ? {
             OR: [
@@ -280,12 +284,47 @@ export class AdminService {
           }
         : undefined,
       include: {
-        affiliate: { select: { id: true, user: { select: { id: true, name: true, email: true } } } },
-        producer: { select: { id: true, name: true, email: true } },
+        affiliate: {
+          select: {
+            id: true,
+            user: {
+              select: {
+                id: true, name: true, email: true,
+                profile: { select: { legalName: true, document: true } },
+              },
+            },
+          },
+        },
+        producer: {
+          select: {
+            id: true, name: true, email: true,
+            profile: { select: { legalName: true, document: true } },
+          },
+        },
         _count: { select: { commissions: true } },
       },
       orderBy: { createdAt: 'desc' },
     }, query);
+    // Admin paga pela chave Pix; documento sai só mascarado e o
+    // endereço/nascimento nem são selecionados.
+    return {
+      ...page,
+      data: (page.data as any[]).map((payout) => {
+        const owner = payout.producer ?? payout.affiliate?.user;
+        const profile = owner?.profile;
+        const strip = (user: any) =>
+          user ? { id: user.id, name: user.name, email: user.email } : user;
+        return {
+          ...payout,
+          producer: payout.producer ? strip(payout.producer) : payout.producer,
+          affiliate: payout.affiliate
+            ? { ...payout.affiliate, user: strip(payout.affiliate.user) }
+            : payout.affiliate,
+          payeeLegalName: profile?.legalName ?? owner?.name ?? null,
+          payeeDocumentMasked: maskDocument(profile?.document),
+        };
+      }),
+    };
   }
 
   /**

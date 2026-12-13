@@ -18,6 +18,9 @@ type StatementLine = {
   referenceType: string;
   referenceId: string;
   requestedAmount?: number;
+  grossAmount?: number;
+  commissionAmount?: number;
+  platformFeeAmount?: number;
 };
 
 type StatementResponse = {
@@ -255,6 +258,9 @@ export default function StatementSection({ kind }: { kind: "producer" | "affilia
                       {line.description}
                       {line.amount === 0 && line.requestedAmount !== undefined
                         ? ` · valor solicitado ${money(line.requestedAmount)}`
+                        : ""}
+                      {line.grossAmount !== undefined && line.type === "SALE"
+                        ? ` · bruto ${money(line.grossAmount)} · taxa da plataforma ${money(line.platformFeeAmount ?? 0)} · comissão do afiliado ${money(line.commissionAmount ?? 0)}`
                         : ""}
                     </span>
                   </td>

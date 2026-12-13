@@ -40,7 +40,7 @@ Validado de ponta a ponta em ambiente local, com testes automatizados:
   storage S3/R2 com URL assinada e e-mail transacional via SMTP.
   Em desenvolvimento, pagamento é `mock` e storage é local.
 
-Suíte atual: **104 testes e2e de API + 43 testes de componente web**,
+Suíte atual: **124 testes e2e de API + 43 testes de componente web**,
 rodando também no CI (`.github/workflows/ci.yml`). Smoke de carga
 local em `scripts/load-smoke.mjs` (marketplace, busca, produtores,
 quote e criação de pedido).
@@ -110,8 +110,22 @@ ou sem SMTP — é proposital, para não ir ao ar insegura por engano.
   confirmação de ausência de vulnerabilidades em dependências. Rodar
   `pnpm audit` num ambiente com acesso ao registro antes de publicar.
 - **Order bump**: adiado por decisão do dono; não implementado.
-- **Taxa da plataforma**: nenhuma taxa inventada; percentual é decisão
-  do dono (ver `DEPLOY.md`).
+- **Segurança e visitas (2026-12-13)**: revisão de segurança aplicada
+  (sessão sem dados de recebimento, rate limit por IP real atrás de
+  proxy via `TRUST_PROXY`, upload sem executável/HTML, headers/CSP
+  no site) e analytics próprio de visitantes com consentimento
+  (banner de cookies; páginas/origem/aparelho/produto/checkout/
+  compra agregados no painel admin; sem IP cru, retenção de 180
+  dias). Detalhes nas páginas de privacidade e cookies.
+- **Taxa da plataforma** (decisão do dono em 2026-12-13): Pix
+  4,9% + R$ 1,99 e cartão/boleto 8,9% + R$ 1,99 por venda,
+  descontada do produtor (nunca somada ao comprador), configurável
+  por `PLATFORM_FEE_*`. Comissão do afiliado incide sobre o líquido
+  após a taxa; reembolso/chargeback reverte a taxa proporcionalmente.
+  Compra exige CPF/CNPJ válido e valor mínimo de R$ 5,00
+  (`MIN_ORDER_TOTAL_CENTS`); saque de produtor/afiliado exige dados
+  de recebimento completos (documento, nome/razão social, nascimento
+  para PF, endereço e chave Pix).
 - **Publicação**: commits locais organizados, aguardando aprovação para
   push ao GitHub.
 

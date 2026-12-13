@@ -29,6 +29,26 @@ export function validateEnv(env: NodeJS.ProcessEnv = process.env): string[] {
   ) {
     problems.push('ADMIN_2FA_REQUIRED deve ser "true" ou "false"');
   }
+  for (const key of [
+    'PLATFORM_FEE_PIX_PERCENT', 'PLATFORM_FEE_CARD_PERCENT', 'PLATFORM_FEE_BOLETO_PERCENT',
+  ]) {
+    const raw = env[key];
+    if (raw !== undefined) {
+      const value = Number(String(raw).replace(',', '.'));
+      if (!Number.isFinite(value) || value < 0 || value > 100) {
+        problems.push(`${key} deve ser um percentual entre 0 e 100`);
+      }
+    }
+  }
+  for (const key of [
+    'PLATFORM_FEE_PIX_FIXED_CENTS', 'PLATFORM_FEE_CARD_FIXED_CENTS',
+    'PLATFORM_FEE_BOLETO_FIXED_CENTS', 'MIN_ORDER_TOTAL_CENTS',
+  ]) {
+    const raw = env[key];
+    if (raw !== undefined && (!/^\d+$/.test(raw))) {
+      problems.push(`${key} deve ser um inteiro de centavos maior ou igual a zero`);
+    }
+  }
   if (prod) {
     if (!env.WEB_ORIGIN || env.WEB_ORIGIN.includes('*')) {
       problems.push('WEB_ORIGIN deve listar os domínios exatos em produção (sem *)');

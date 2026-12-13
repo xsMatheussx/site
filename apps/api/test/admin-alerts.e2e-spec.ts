@@ -152,12 +152,28 @@ describe('TZ alertas internos para admin (e2e)', () => {
     await new Promise<void>((resolve) => smtp?.close(() => resolve()));
   });
 
+
+  async function fillPayoutData(token: string) {
+    const res = await req('/account/payout-data', {
+      method: 'PATCH', token,
+      body: {
+        legalName: 'Pessoa Teste da Silva', document: '52998224725',
+        birthDate: '1990-05-10', zipCode: '90010000', street: 'Rua Teste',
+        addressNumber: '123', neighborhood: 'Centro', city: 'Porto Alegre',
+        state: 'RS', pixKey: 'receber@pix.test',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.json.complete).toBe(true);
+  }
+
   it('saque de afiliado e de produtor alertam o admin (e só ele)', async () => {
     // Produtor + produto + programa 50% + venda confirmada.
     const producerEmail = `prod-alerts-${suffix}@tz.test`;
     let producerToken = await registerAndLogin(producerEmail, 'Produtor Alertas');
     await req('/users/me/producer', { method: 'POST', token: producerToken, body: {} });
     producerToken = await relogin(producerEmail);
+    await fillPayoutData(producerToken);
     const slug = `alerts-${suffix}`;
     const created = await req('/products', {
       method: 'POST', token: producerToken,
@@ -176,6 +192,7 @@ describe('TZ alertas internos para admin (e2e)', () => {
     let affiliateToken = await registerAndLogin(affiliateEmail, 'Afiliado Alertas');
     await req('/affiliates/enable', { method: 'POST', token: affiliateToken, body: {} });
     affiliateToken = await relogin(affiliateEmail);
+    await fillPayoutData(affiliateToken);
     await req(`/affiliates/programs/${program.json.id}/apply`, { method: 'POST', token: affiliateToken, body: {} });
     const link = await req(`/affiliates/programs/${program.json.id}/link`, { method: 'POST', token: affiliateToken, body: {} });
 
@@ -183,7 +200,7 @@ describe('TZ alertas internos para admin (e2e)', () => {
     const buyerToken = await registerAndLogin(buyerEmail, 'Comprador Alertas');
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Alertas', email: buyerEmail, method: 'pix', affiliateCode: link.json.code },
+      body: { slug, name: 'Comprador Alertas', email: buyerEmail, method: 'pix', document: '52998224725', affiliateCode: link.json.code },
     });
     expect(order.status).toBe(201);
     expect([200, 201]).toContain((await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } })).status);
@@ -207,8 +224,8 @@ describe('TZ alertas internos para admin (e2e)', () => {
     expect(affiliateAlerts[0].title).toContain('afiliado');
     expect(affiliateAlerts[0].message).toContain('Afiliado Alertas');
     expect(affiliateAlerts[0].message).toContain(affiliateEmail);
-    expect(affiliateAlerts[0].message).toContain('50,00');
-    expect(affiliateAlerts[0].metadata).toMatchObject({ amount: 5000, kind: 'AFFILIATE' });
+    expect(affiliateAlerts[0].message).toContain('46,55');
+    expect(affiliateAlerts[0].metadata).toMatchObject({ amount: 4655, kind: 'AFFILIATE' });
 
     // Solicitante e usuário comum não recebem o alerta de admin.
     for (const token of [affiliateToken, buyerToken, producerToken]) {
@@ -218,7 +235,7 @@ describe('TZ alertas internos para admin (e2e)', () => {
     // Escopo: usuário comum não vê nem marca lida a notificação do admin.
     expect((await req(`/notifications/${affiliateAlerts[0].id}/read`, { method: 'PATCH', token: buyerToken })).status).toBe(404);
 
-    // --- Saque do produtor (líquido: 10000 - 5000 de comissão) ---
+    // --- Saque do produtor (líquido: 10000 - 689 de taxa - 4655 de comissão) ---
     const producerPayout = await req('/producer/payouts', { method: 'POST', token: producerToken, body: { pixKey: 'prod@pix' } });
     expect(producerPayout.status).toBe(201);
 
@@ -231,8 +248,8 @@ describe('TZ alertas internos para admin (e2e)', () => {
     expect(producerAlerts[0].title).toContain('produtor');
     expect(producerAlerts[0].message).toContain('Produtor Alertas');
     expect(producerAlerts[0].message).toContain(producerEmail);
-    expect(producerAlerts[0].message).toContain('50,00');
-    expect(producerAlerts[0].metadata).toMatchObject({ amount: 5000, kind: 'PRODUCER' });
+    expect(producerAlerts[0].message).toContain('46,56');
+    expect(producerAlerts[0].metadata).toMatchObject({ amount: 4656, kind: 'PRODUCER' });
 
     for (const token of [producerToken, buyerToken]) {
       const own = await notifications(token);

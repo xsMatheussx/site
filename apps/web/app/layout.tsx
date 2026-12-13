@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { siteUrl } from "../lib/site";
+import CookieConsent from "./components/CookieConsent";
 import "./globals.css";
 
 import "./tz-design-system.css";
@@ -49,6 +50,7 @@ export default function RootLayout({
       <body>
         <a href="#conteudo" className="tz-skip-link">Pular para o conteúdo</a>
         <div id="conteudo" tabIndex={-1}>{children}</div>
+        <CookieConsent />
       </body>
     </html>
   );

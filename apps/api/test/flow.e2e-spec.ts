@@ -104,7 +104,7 @@ describe('TZ fluxo crítico (e2e)', () => {
     const buyerToken = await registerAndLogin(`comprador-${suffix}@tz.test`, 'Comprador Teste');
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Teste', email: `comprador-${suffix}@tz.test`, method: 'pix', affiliateCode },
+      body: { slug, name: 'Comprador Teste', email: `comprador-${suffix}@tz.test`, method: 'pix', document: '52998224725', affiliateCode },
     });
     expect(order.status).toBe(201);
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });
@@ -118,10 +118,10 @@ describe('TZ fluxo crítico (e2e)', () => {
     expect(JSON.stringify(library.json)).not.toContain('accessTokenHash');
     expect(JSON.stringify(library.json)).not.toContain('passwordHash');
 
-    // Comissão do afiliado: 50% de 10000 = 5000
+    // Taxa Pix: 4,9% + 199 = 689; comissão 50% do líquido 9311 = 4655
     const commissions = await req('/affiliates/commissions', { token: affiliateToken });
     expect(commissions.status).toBe(200);
     const amounts = (commissions.json.data as any[]).map((c) => c.amount);
-    expect(amounts).toContain(5000);
+    expect(amounts).toContain(4655);
   }, 60000);
 });

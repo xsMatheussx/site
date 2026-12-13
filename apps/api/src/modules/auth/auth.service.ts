@@ -15,7 +15,14 @@ const REFRESH_DAYS = 30;
 export class AuthService {
   constructor(private readonly prisma: PrismaService, private readonly users: UsersService, private readonly jwt: JwtService, private readonly account: AccountService, private readonly settings: SettingsService) {}
 
-  private sanitize(user: any) { return { id: user.id, email: user.email, status: user.status, roles: user.roles, profile: user.profile }; }
+  private sanitize(user: any) {
+    // Nunca devolver dados de recebimento (CPF/CNPJ, endereço, chave
+    // Pix) nas respostas de sessão; eles vivem em /account/payout-data.
+    const profile = user.profile
+      ? { name: user.profile.name, avatarUrl: user.profile.avatarUrl, bio: user.profile.bio }
+      : user.profile;
+    return { id: user.id, email: user.email, status: user.status, roles: user.roles, profile };
+  }
   private hashRefresh(token: string) { return createHash('sha256').update(token).digest('hex'); }
 
   async register(

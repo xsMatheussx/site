@@ -66,12 +66,28 @@ describe('TZ notificações internas (e2e)', () => {
     await app?.close();
   });
 
+
+  async function fillPayoutData(token: string) {
+    const res = await req('/account/payout-data', {
+      method: 'PATCH', token,
+      body: {
+        legalName: 'Pessoa Teste da Silva', document: '52998224725',
+        birthDate: '1990-05-10', zipCode: '90010000', street: 'Rua Teste',
+        addressNumber: '123', neighborhood: 'Centro', city: 'Porto Alegre',
+        state: 'RS', pixKey: 'receber@pix.test',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.json.complete).toBe(true);
+  }
+
   it('venda, comissão, saques e suspensão geram notificações escopadas', async () => {
     // Produtor + produto + programa 50%.
     const producerEmail = `prod-notif-${suffix}@tz.test`;
     let producerToken = await registerAndLogin(producerEmail, 'Produtor Notif');
     await req('/users/me/producer', { method: 'POST', token: producerToken, body: {} });
     producerToken = await relogin(producerEmail);
+    await fillPayoutData(producerToken);
     const slug = `notif-${suffix}`;
     const created = await req('/products', {
       method: 'POST', token: producerToken,
@@ -90,6 +106,7 @@ describe('TZ notificações internas (e2e)', () => {
     let affiliateToken = await registerAndLogin(affiliateEmail, 'Afiliado Notif');
     await req('/affiliates/enable', { method: 'POST', token: affiliateToken, body: {} });
     affiliateToken = await relogin(affiliateEmail);
+    await fillPayoutData(affiliateToken);
     await req(`/affiliates/programs/${program.json.id}/apply`, { method: 'POST', token: affiliateToken, body: {} });
     const link = await req(`/affiliates/programs/${program.json.id}/link`, { method: 'POST', token: affiliateToken, body: {} });
 
@@ -97,7 +114,7 @@ describe('TZ notificações internas (e2e)', () => {
     const buyerToken = await registerAndLogin(buyerEmail, 'Comprador Notif');
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Notif', email: buyerEmail, method: 'pix', affiliateCode: link.json.code },
+      body: { slug, name: 'Comprador Notif', email: buyerEmail, method: 'pix', document: '52998224725', affiliateCode: link.json.code },
     });
     expect(order.status).toBe(201);
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });

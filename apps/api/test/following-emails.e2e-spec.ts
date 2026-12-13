@@ -124,6 +124,7 @@ describe('TZ seguindo + e-mails transacionais (e2e)', () => {
     producerToken = await registerAndLogin(producerEmail, `Produtora Mail ${suffix}`);
     await req('/users/me/producer', { method: 'POST', token: producerToken, body: {} });
     producerToken = await relogin(producerEmail);
+    await fillPayoutData(producerToken);
     const me = await req('/auth/me', { token: producerToken });
     producerId = me.json.id ?? me.json.user?.id;
     expect(producerId).toBeTruthy();
@@ -153,6 +154,21 @@ describe('TZ seguindo + e-mails transacionais (e2e)', () => {
     await app?.close();
     await new Promise<void>((resolve) => smtp?.close(() => resolve()));
   });
+
+
+  async function fillPayoutData(token: string) {
+    const res = await req('/account/payout-data', {
+      method: 'PATCH', token,
+      body: {
+        legalName: 'Pessoa Teste da Silva', document: '52998224725',
+        birthDate: '1990-05-10', zipCode: '90010000', street: 'Rua Teste',
+        addressNumber: '123', neighborhood: 'Centro', city: 'Porto Alegre',
+        state: 'RS', pixKey: 'receber@pix.test',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.json.complete).toBe(true);
+  }
 
   it('GET /producers/following lista quem o usuário segue, escopado e com login', async () => {
     expect((await req('/producers/following')).status).toBe(401);
@@ -205,7 +221,7 @@ describe('TZ seguindo + e-mails transacionais (e2e)', () => {
   it('venda nova envia e-mail ao produtor uma única vez', async () => {
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Mail', email: buyerEmail, method: 'pix' },
+      body: { slug, name: 'Comprador Mail', email: buyerEmail, method: 'pix', document: '52998224725' },
     });
     expect(order.status).toBe(201);
     orderId = order.json.orderId;
@@ -267,7 +283,7 @@ describe('TZ seguindo + e-mails transacionais (e2e)', () => {
 
       const order = await req('/checkout/orders', {
         method: 'POST', token: buyerToken,
-        body: { slug: slug2, name: 'Comprador Mail', email: buyerEmail, method: 'pix' },
+        body: { slug: slug2, name: 'Comprador Mail', email: buyerEmail, method: 'pix', document: '52998224725' },
       });
       expect(order.status).toBe(201);
       const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });

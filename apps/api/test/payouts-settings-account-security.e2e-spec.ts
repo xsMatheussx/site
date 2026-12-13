@@ -42,12 +42,13 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     return login.json.accessToken as string;
   }
 
-  /** Venda completa com comissão de 50% sobre R$ 100,00 = 5000 centavos. */
+  /** Venda completa com comissão de 50% sobre o líquido após taxa Pix (9311) = 4655 centavos. */
   async function makeSale(tag: string) {
     const producerEmail = `prod-${tag}-${suffix}@tz.test`;
     let producerToken = await registerAndLogin(producerEmail, 'Produtor Payout');
     await req('/users/me/producer', { method: 'POST', token: producerToken, body: {} });
     producerToken = await relogin(producerEmail);
+    await fillPayoutData(producerToken);
     const slug = `payout-${tag}-${suffix}`;
     const created = await req('/products', {
       method: 'POST', token: producerToken,
@@ -66,6 +67,7 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     let affiliateToken = await registerAndLogin(affiliateEmail, 'Afiliado Payout');
     await req('/affiliates/enable', { method: 'POST', token: affiliateToken, body: {} });
     affiliateToken = await relogin(affiliateEmail);
+    await fillPayoutData(affiliateToken);
     await req(`/affiliates/programs/${program.json.id}/apply`, { method: 'POST', token: affiliateToken, body: {} });
     const link = await req(`/affiliates/programs/${program.json.id}/link`, { method: 'POST', token: affiliateToken, body: {} });
 
@@ -73,7 +75,7 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     const buyerToken = await registerAndLogin(buyerEmail, 'Comprador Payout');
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Payout', email: buyerEmail, method: 'pix', affiliateCode: link.json.code },
+      body: { slug, name: 'Comprador Payout', email: buyerEmail, method: 'pix', document: '52998224725', affiliateCode: link.json.code },
     });
     expect(order.status).toBe(201);
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });
@@ -110,12 +112,27 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     await app?.close();
   });
 
+
+  async function fillPayoutData(token: string) {
+    const res = await req('/account/payout-data', {
+      method: 'PATCH', token,
+      body: {
+        legalName: 'Pessoa Teste da Silva', document: '52998224725',
+        birthDate: '1990-05-10', zipCode: '90010000', street: 'Rua Teste',
+        addressNumber: '123', neighborhood: 'Centro', city: 'Porto Alegre',
+        state: 'RS', pixKey: 'receber@pix.test',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.json.complete).toBe(true);
+  }
+
   it('comissão nasce PENDING, libera após garantia e payout exige aprovação do admin', async () => {
     const sale = await makeSale('fluxo');
 
     const before = await req('/affiliates/balance', { token: sale.affiliateToken });
     expect(before.status).toBe(200);
-    expect(before.json.pending).toBe(5000);
+    expect(before.json.pending).toBe(4655);
     expect(before.json.available).toBe(0);
     expect(before.json.guaranteeDays).toBeGreaterThanOrEqual(0);
     expect(before.json.nextReleaseAt).toBeTruthy();
@@ -126,19 +143,19 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     // Garantia vencida -> liberação sob demanda, idempotente.
     await backdateCommission(sale.orderId);
     const released = await req('/affiliates/balance', { token: sale.affiliateToken });
-    expect(released.json.available).toBe(5000);
+    expect(released.json.available).toBe(4655);
     expect(released.json.pending).toBe(0);
     const again = await req('/admin/commissions/release-due', { method: 'POST', token: adminToken, body: {} });
     expect(again.status).toBe(200);
-    expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json.available).toBe(5000);
+    expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json.available).toBe(4655);
 
     // Solicita saque: reserva, não paga nada sozinho.
     const payout = await req('/affiliates/payouts', { method: 'POST', token: sale.affiliateToken, body: { pixKey: 'afil@pix.test' } });
     expect(payout.status).toBe(201);
-    expect(payout.json).toMatchObject({ amount: 5000, status: 'REQUESTED', pixKey: 'afil@pix.test' });
+    expect(payout.json).toMatchObject({ amount: 4655, status: 'REQUESTED', pixKey: 'afil@pix.test' });
     const payoutId = payout.json.id;
     const reserved = await req('/affiliates/balance', { token: sale.affiliateToken });
-    expect(reserved.json).toMatchObject({ available: 0, reserved: 5000, paid: 0 });
+    expect(reserved.json).toMatchObject({ available: 0, reserved: 4655, paid: 0 });
     // Segunda solicitação simultânea é recusada.
     expect((await req('/affiliates/payouts', { method: 'POST', token: sale.affiliateToken, body: {} })).status).toBe(409);
 
@@ -153,7 +170,7 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     // Recusa devolve o saldo; nova solicitação pode ser aprovada e paga.
     const rejected = await req(`/admin/payouts/${payoutId}/reject`, { method: 'POST', token: adminToken, body: { reason: 'Chave Pix inválida' } });
     expect(rejected.json).toMatchObject({ status: 'REJECTED', rejectionReason: 'Chave Pix inválida' });
-    expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json.available).toBe(5000);
+    expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json.available).toBe(4655);
 
     const second = await req('/affiliates/payouts', { method: 'POST', token: sale.affiliateToken, body: { pixKey: 'nova@pix.test' } });
     expect(second.status).toBe(201);
@@ -165,7 +182,7 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     expect((await req(`/admin/payouts/${second.json.id}/mark-paid`, { method: 'POST', token: adminToken, body: {} })).status).toBe(409);
 
     const final = await req('/affiliates/balance', { token: sale.affiliateToken });
-    expect(final.json).toMatchObject({ available: 0, reserved: 0, paid: 5000 });
+    expect(final.json).toMatchObject({ available: 0, reserved: 0, paid: 4655 });
     const mine = await req('/affiliates/payouts', { token: sale.affiliateToken });
     expect(mine.json.meta.total).toBe(2);
   }, 90000);
@@ -173,7 +190,7 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
   it('reembolso cancela comissão e ajusta saque aberto; comprador vê histórico de pagamentos', async () => {
     const sale = await makeSale('refund');
     await backdateCommission(sale.orderId);
-    expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json.available).toBe(5000);
+    expect((await req('/affiliates/balance', { token: sale.affiliateToken })).json.available).toBe(4655);
     const payout = await req('/affiliates/payouts', { method: 'POST', token: sale.affiliateToken, body: { pixKey: 'x@pix.test' } });
     expect(payout.status).toBe(201);
 

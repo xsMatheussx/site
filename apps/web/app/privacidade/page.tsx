@@ -58,7 +58,7 @@ export default function PrivacidadePage() {
         {
           title: "7. Cookies e alterações",
           paragraphs: [
-            "Usamos cookies estritamente necessários para manter sua sessão; detalhes na Política de Cookies. Esta política pode ser atualizada e a nova versão será publicada nesta página com a respectiva data; alterações relevantes serão comunicadas pelos canais da plataforma.",
+            "Usamos cookies necessários para manter sua sessão e, apenas com o seu consentimento no banner, uma contagem própria e agregada de visitas (páginas, origem, aparelho, produto visto, início de checkout e compra), sem senha nem dado sensível, sem IP identificável e com retenção de 180 dias; detalhes na Política de Cookies. Esta política pode ser atualizada e a nova versão será publicada nesta página com a respectiva data; alterações relevantes serão comunicadas pelos canais da plataforma.",
           ],
         },
       ]}

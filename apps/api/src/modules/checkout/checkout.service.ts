@@ -15,6 +15,8 @@ import { EngagementService } from '../engagement/engagement.service';
 import { MailService } from '../mail/mail.service';
 import { ForbiddenException } from '@nestjs/common';
 import { checkoutTokenFor, isValidCheckoutToken } from '../../common/checkout-token';
+import { INVALID_DOCUMENT_MESSAGE, parseDocument } from '../../common/document';
+import { calculateSaleSplit, platformFeeConfig } from '../../common/platform-fee';
 
 @Injectable()
 export class CheckoutService {
@@ -65,11 +67,15 @@ export class CheckoutService {
       discount = validated.discount;
     }
 
+    const total = offer.price - discount;
     return {
       coupon,
       subtotal: offer.price,
       discount,
-      total: offer.price - discount,
+      total,
+      // A taxa da plataforma sai do produtor, nunca é somada aqui:
+      // o comprador paga exatamente `total`.
+      minOrderTotal: platformFeeConfig().minOrderTotalCents,
       product: {
         id: product.id,
         name: product.name,
@@ -94,6 +100,19 @@ export class CheckoutService {
       throw new ForbiddenException('O checkout está temporariamente fechado.');
     }
     const quote = await this.quote(body.slug, body.couponCode);
+
+    // CPF/CNPJ válido é obrigatório na compra (nota, antifraude e
+    // exigência do gateway). Comprador logado pode reaproveitar o
+    // documento já salvo numa compra anterior.
+    const informedDocument = body.document ? parseDocument(body.document) : null;
+    if (body.document && !informedDocument) {
+      throw new BadRequestException(INVALID_DOCUMENT_MESSAGE);
+    }
+    if (quote.total < platformFeeConfig().minOrderTotalCents) {
+      throw new BadRequestException(
+        'O valor mínimo de compra é R$ 5,00. Ajuste o cupom ou escolha outra oferta.',
+      );
+    }
 
     let customer = userId
       ? await this.prisma.customer.findFirst({
@@ -125,14 +144,24 @@ export class CheckoutService {
     }
 
     if (!customer) {
+      if (!informedDocument) {
+        throw new BadRequestException(INVALID_DOCUMENT_MESSAGE);
+      }
       customer = await this.prisma.customer.create({
         data: {
           userId,
           name: body.name,
           email: body.email,
-          document: body.document,
+          document: informedDocument.digits,
         },
       });
+    } else if (informedDocument && customer.document !== informedDocument.digits) {
+      customer = await this.prisma.customer.update({
+        where: { id: customer.id },
+        data: { document: informedDocument.digits },
+      });
+    } else if (!parseDocument(customer.document)) {
+      throw new BadRequestException(INVALID_DOCUMENT_MESSAGE);
     }
 
     const link = body.affiliateCode
@@ -299,6 +328,31 @@ export class CheckoutService {
         const affiliateId =
           order.affiliateLink?.affiliateId;
 
+        // Revalida no pagamento: programa desligado/inativo ou
+        // link desativado depois da criação não gera comissão.
+        const program = affiliateId
+          ? await tx.affiliateProgram.findUnique({
+              where: { productId: order.productId },
+            })
+          : null;
+        const linkStillValid =
+          order.affiliateLink?.status === 'ACTIVE' &&
+          order.affiliateLink?.productId === order.productId &&
+          order.affiliateLink?.affiliate?.status === 'ACTIVE' &&
+          order.affiliateLink?.affiliate?.userId !== order.product.producerId &&
+          order.affiliateLink?.affiliate?.userId !== order.customer.userId;
+        const commissionProgram =
+          program?.enabled && program?.active && linkStillValid ? program : null;
+
+        // Taxa da plataforma sobre o total pago; comissão do
+        // afiliado sobre o líquido após a taxa (ver platform-fee.ts).
+        const split = calculateSaleSplit(
+          order.total,
+          order.payment?.method ?? 'pix',
+          commissionProgram?.commissionType,
+          commissionProgram?.commissionValue,
+        );
+
         const createdSale = await tx.sale.create({
           data: {
             orderId,
@@ -307,52 +361,37 @@ export class CheckoutService {
             affiliateId,
             affiliateLinkId: order.affiliateLinkId,
             amount: order.total,
+            platformFee: split.platformFee,
+            producerNet: split.producerNet,
             status: 'APPROVED',
           },
         });
 
-        if (affiliateId) {
-          const program =
-            await tx.affiliateProgram.findUnique({
-              where: {
-                productId: order.productId,
-              },
-            });
+        if (affiliateId && commissionProgram && split.commission > 0) {
+          await tx.commission.create({
+            data: {
+              orderId: order.id,
+              saleId: createdSale.id,
+              affiliateId,
+              amount: split.commission,
+              status: 'PENDING',
+              availableAt: commissionAvailableAt(),
+            },
+          });
+        }
 
-          // Revalida no pagamento: programa desligado/inativo ou
-          // link desativado depois da criação não gera comissão.
-          const linkStillValid =
-            order.affiliateLink?.status === 'ACTIVE' &&
-            order.affiliateLink?.productId === order.productId &&
-            order.affiliateLink?.affiliate?.status === 'ACTIVE' &&
-            order.affiliateLink?.affiliate?.userId !== order.product.producerId &&
-            order.affiliateLink?.affiliate?.userId !== order.customer.userId;
-          if (program?.enabled && program?.active && linkStillValid) {
-            const commissionAmount =
-              program.commissionType === 'PERCENTAGE'
-                ? Math.floor(
-                    (order.total *
-                      program.commissionValue) /
-                      100,
-                  )
-                : Math.min(
-                    order.total,
-                    program.commissionValue,
-                  );
-
-            if (commissionAmount > 0) {
-              await tx.commission.create({
-                data: {
-                  orderId: order.id,
-                  saleId: createdSale.id,
-                  affiliateId,
-                  amount: commissionAmount,
-                  status: 'PENDING',
-                  availableAt: commissionAvailableAt(),
-                },
-              });
-            }
-          }
+        // Lançamentos financeiros da venda: taxa da plataforma como
+        // receita própria (FEE), para o extrato do admin fechar.
+        if (split.platformFee > 0) {
+          await tx.financialEntry.create({
+            data: {
+              paymentId: order.payment?.id,
+              orderId: order.id,
+              type: 'FEE',
+              amount: split.platformFee,
+              description: 'Taxa da plataforma TZ Store',
+            },
+          });
         }
 
         if (order.couponId) {

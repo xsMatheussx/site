@@ -37,8 +37,9 @@ export default function TermosPage() {
           title: "4. Pagamentos, comissões e saques",
           paragraphs: [
             "Os pagamentos são processados por provedor de pagamento contratado, nos métodos exibidos no checkout (como Pix e cartão). A TZ Store não armazena dados completos de cartão.",
-            "Vendas aprovadas geram comissão para o afiliado responsável pela indicação, quando houver, calculada sobre o valor final da compra. Comissões e saldos de produtor ficam disponíveis para saque após o período de garantia aplicável e podem ser revertidos em caso de reembolso ou chargeback. Solicitações de saque são analisadas e pagas para a chave Pix informada pelo titular.",
-            "Eventuais taxas da plataforma e do provedor de pagamento são apresentadas nos painéis e nas condições comerciais vigentes antes da venda; nenhuma taxa é cobrada sem previsão nessas condições.",
+            "A TZ Store cobra taxa de plataforma sobre cada venda, descontada do produtor (nunca somada ao preço do comprador): Pix 4,9% + R$ 1,99 e cartão/boleto 8,9% + R$ 1,99 por venda, salvo condições comerciais diferentes apresentadas no painel antes da venda. A comissão do afiliado, quando houver, é calculada sobre o valor líquido após a taxa da plataforma. Em reembolso ou chargeback, taxa e comissão são revertidas na mesma proporção. Comissões e saldos de produtor ficam disponíveis para saque após o período de garantia aplicável.",
+            "Para comprar é obrigatório informar CPF ou CNPJ válido. Para sacar, produtor e afiliado precisam completar os dados de recebimento: CPF ou CNPJ, nome completo ou razão social, data de nascimento (pessoa física), endereço e chave Pix. Solicitações de saque são analisadas e pagas para a chave Pix informada pelo titular.",
+            "O valor mínimo de compra é R$ 5,00. Nenhuma taxa além das previstas nestes termos e nas condições comerciais vigentes é cobrada.",
           ],
         },
         {

@@ -1,5 +1,6 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import * as cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
@@ -8,8 +9,18 @@ import { validateEnv } from './config/env.validation';
 
 async function bootstrap() {
   validateEnv();
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   app.setGlobalPrefix('api/v1');
+  // Atrás de proxy reverso (Caddy/Nginx), TRUST_PROXY=1 faz req.ip
+  // refletir o visitante real; sem isso o rate limit agruparia todos
+  // no IP do proxy. Não ligar sem proxy: x-forwarded-for é falsificável.
+  const trustProxy = process.env.TRUST_PROXY;
+  if (trustProxy) {
+    const express = app.getHttpAdapter().getInstance();
+    express.set('trust proxy', trustProxy === 'true' ? 1 : Number(trustProxy) || trustProxy);
+    express.disable('x-powered-by');
+  }
+  app.useBodyParser('json', { limit: '1mb' });
   app.use(cookieParser());
   app.use(helmet({
     contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },

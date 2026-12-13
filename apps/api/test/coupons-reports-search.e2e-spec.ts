@@ -123,7 +123,7 @@ describe('TZ cupons, CSV e busca (e2e)', () => {
     // Compra com cupom + afiliado: total 8000
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Cupom', email: `comp-cupom-${suffix}@tz.test`, method: 'pix', affiliateCode: link.json.code, couponCode: code },
+      body: { slug, name: 'Comprador Cupom', email: `comp-cupom-${suffix}@tz.test`, method: 'pix', document: '52998224725', affiliateCode: link.json.code, couponCode: code },
     });
     expect(order.status).toBe(201);
     expect(order.json.subtotal).toBe(10000);
@@ -136,12 +136,13 @@ describe('TZ cupons, CSV e busca (e2e)', () => {
     // Comissão = 50% do valor final (8000) = 4000, não do subtotal
     const commissions = await req('/affiliates/commissions', { token: affiliateToken });
     expect(commissions.status).toBe(200);
-    expect((commissions.json.data as any[]).map((c) => c.amount)).toContain(4000);
+    // Total com cupom 8000; taxa Pix 591; comissão 50% de 7409 = 3704
+    expect((commissions.json.data as any[]).map((c) => c.amount)).toContain(3704);
 
     // Cupom esgotado (maxUses=1) na segunda compra
     const second = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Cupom', email: `comp-cupom-${suffix}@tz.test`, method: 'pix', couponCode: code },
+      body: { slug, name: 'Comprador Cupom', email: `comp-cupom-${suffix}@tz.test`, method: 'pix', document: '52998224725', couponCode: code },
     });
     expect(second.status).toBe(400);
 
@@ -175,7 +176,7 @@ describe('TZ cupons, CSV e busca (e2e)', () => {
     const commCsv = await req('/reports/affiliate/commissions.csv', { token: affiliateToken });
     expect(commCsv.status).toBe(200);
     expect(commCsv.text).toContain(slug);
-    expect(commCsv.text).toContain('40.00');
+    expect(commCsv.text).toContain('37.04');
 
     // Permissões: comprador não exporta nada; não-admin não exporta pedidos
     expect((await req('/reports/producer/sales.csv', { token: buyerToken })).status).toBe(403);
@@ -287,7 +288,7 @@ describe('TZ cupons, CSV e busca (e2e)', () => {
 
     const order = await req('/checkout/orders', {
       method: 'POST',
-      body: { slug, name: 'Comprador Busca', email: `comp-busca-afil-${suffix}@tz.test`, method: 'pix', affiliateCode: link.json.code },
+      body: { slug, name: 'Comprador Busca', email: `comp-busca-afil-${suffix}@tz.test`, method: 'pix', document: '52998224725', affiliateCode: link.json.code },
     });
     expect(order.status).toBe(201);
     await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });

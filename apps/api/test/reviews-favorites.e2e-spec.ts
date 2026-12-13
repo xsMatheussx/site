@@ -97,7 +97,7 @@ describe('TZ avaliações e favoritos (e2e)', () => {
   it('comprador avalia uma vez por compra; duplicidade e média pública corretas', async () => {
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyerToken,
-      body: { slug, name: 'Comprador Rev', email: `comp-rev-${suffix}@tz.test`, method: 'pix' },
+      body: { slug, name: 'Comprador Rev', email: `comp-rev-${suffix}@tz.test`, method: 'pix', document: '52998224725' },
     });
     expect(order.status).toBe(201);
 

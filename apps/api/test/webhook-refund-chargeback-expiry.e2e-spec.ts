@@ -41,7 +41,7 @@ describe('TZ webhook refund/chargeback + expiração (e2e)', () => {
     const order = await req('/checkout/orders', {
       method: 'POST',
       token,
-      body: { slug, name, email, method: 'pix' },
+      body: { slug, name, email, method: 'pix', document: '52998224725' },
     });
     expect(order.status).toBe(201);
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, {

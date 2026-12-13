@@ -6,6 +6,7 @@ import { PagarmeProvider } from './providers/pagarme.provider';
 import { MockPaymentProvider } from './providers/mock.provider';
 import { SplitRule } from './providers/payment-provider.interface';
 import { commissionAvailableAt } from '../../common/commission';
+import { calculateSaleSplit, platformFeeReversal } from '../../common/platform-fee';
 import { NotificationsService, brl } from '../notifications/notifications.service';
 import { MailService } from '../mail/mail.service';
 
@@ -54,6 +55,39 @@ export class PaymentsService {
         });
       }
     }
+  }
+
+  /**
+   * Reembolso/chargeback reverte a taxa da plataforma na mesma
+   * proporção do valor devolvido (total = taxa inteira). O
+   * lançamento negativo FEE mantém o extrato do admin fechando.
+   */
+  private async reversePlatformFee(
+    tx: any,
+    orderId: string,
+    paymentId: string,
+    refundAmount?: number,
+  ) {
+    const sale = await tx.sale.findUnique({
+      where: { orderId },
+      select: { amount: true, platformFee: true },
+    });
+    if (!sale || sale.platformFee <= 0) return;
+    const reversal = platformFeeReversal(
+      sale.amount,
+      sale.platformFee,
+      refundAmount ?? sale.amount,
+    );
+    if (reversal <= 0) return;
+    await tx.financialEntry.create({
+      data: {
+        paymentId,
+        orderId,
+        type: 'FEE',
+        amount: -reversal,
+        description: 'Reversão da taxa da plataforma (reembolso/chargeback)',
+      },
+    });
   }
 
   async onboardRecipient(
@@ -271,71 +305,62 @@ export class PaymentsService {
       'PAGARME_PLATFORM_RECIPIENT_ID',
     );
 
+    // Divisão da venda: taxa da plataforma sobre o total pago,
+    // comissão do afiliado sobre o líquido após a taxa e o restante
+    // do produtor (ver common/platform-fee.ts). A taxa sai do
+    // produtor, nunca é somada ao preço do comprador.
+    const program = order.product.affiliatePrograms[0];
+    const linkValid =
+      order.affiliateLink?.status === 'ACTIVE' &&
+      order.affiliateLink?.productId === order.productId &&
+      order.affiliateLink?.affiliate?.status === 'ACTIVE' &&
+      order.affiliateLink?.affiliate?.userId !== order.product.producerId &&
+      order.affiliateLink?.affiliate?.userId !== order.customer.userId;
+    const commissionProgram =
+      program?.enabled && program?.active && linkValid ? program : null;
+    const saleSplit = calculateSaleSplit(
+      order.total,
+      paymentMethod,
+      commissionProgram?.commissionType,
+      commissionProgram?.commissionValue,
+    );
+
     if (producerAccount?.externalRecipientId && producerAccount.status === 'ACTIVE') {
-      const program =
-        order.product.affiliatePrograms[0];
-
-      const linkValid =
-        order.affiliateLink?.status === 'ACTIVE' &&
-        order.affiliateLink?.productId === order.productId &&
-        order.affiliateLink?.affiliate?.status === 'ACTIVE' &&
-        order.affiliateLink?.affiliate?.userId !== order.product.producerId &&
-        order.affiliateLink?.affiliate?.userId !== order.customer.userId;
-      const commission =
-        program?.enabled && program?.active && linkValid
-          ? this.calculateCommission(
-              order.total,
-              program.commissionType,
-              program.commissionValue,
-            )
-          : 0;
-
-      const platformFee = Math.max(
-        0,
-        order.total -
-          commission -
-          (order.total - commission),
-      );
-
-      const producerAmount =
-        order.total - commission;
-
       split.push({
-        recipientId:
-          producerAccount.externalRecipientId,
-        amount: producerAmount,
+        recipientId: producerAccount.externalRecipientId,
+        amount: saleSplit.producerNet,
         type: 'flat',
         liable: true,
       });
 
-      if (
-        commission > 0 &&
-        order.affiliateLink?.affiliate
-      ) {
-        const affiliateAccount =
-          await this.prisma.paymentAccount.findUnique({
-            where: {
-              userId:
-                order.affiliateLink.affiliate.userId,
-            },
-          });
-
-        if (
-          affiliateAccount?.externalRecipientId &&
-          affiliateAccount.status === 'ACTIVE'
-        ) {
+      let affiliatePayable = false;
+      if (saleSplit.commission > 0 && order.affiliateLink?.affiliate) {
+        const affiliateAccount = await this.prisma.paymentAccount.findUnique({
+          where: { userId: order.affiliateLink.affiliate.userId },
+        });
+        if (affiliateAccount?.externalRecipientId && affiliateAccount.status === 'ACTIVE') {
+          affiliatePayable = true;
           split.push({
-            recipientId:
-              affiliateAccount.externalRecipientId,
-            amount: commission,
+            recipientId: affiliateAccount.externalRecipientId,
+            amount: saleSplit.commission,
             type: 'flat',
             liable: false,
           });
         }
       }
 
-      if (platformRecipient) {
-        void platformFee;
+      // Plataforma fica com a taxa. Comissão de afiliado ainda sem
+      // recebedor ativo também fica retida na plataforma até o
+      // saque manual, nunca vai para o produtor.
+      const platformAmount =
+        saleSplit.platformFee + (affiliatePayable ? 0 : saleSplit.commission);
+      if (platformRecipient && platformAmount > 0) {
+        split.push({
+          recipientId: platformRecipient,
+          amount: platformAmount,
+          type: 'flat',
+          liable: false,
+        });
       }
     }
 
@@ -385,21 +410,14 @@ export class PaymentsService {
     };
   }
 
+  /** Comissão sobre o líquido após a taxa da plataforma. */
   calculateCommission(
     total: number,
     type: string,
     value: number,
+    method: string = 'pix',
   ) {
-    if (type === 'PERCENTAGE') {
-      return Math.floor(
-        (total * value) / 100,
-      );
-    }
-
-    return Math.min(
-      total,
-      value,
-    );
+    return calculateSaleSplit(total, method, type, value).commission;
   }
 
   async confirm(paymentId: string) {
@@ -671,6 +689,35 @@ export class PaymentsService {
                 select: { id: true },
               });
 
+              // Taxa da plataforma + comissão sobre o líquido após
+              // a taxa, igual ao checkout (common/platform-fee.ts).
+              const webhookProgram = affiliateId
+                ? await tx.affiliateProgram.findUnique({
+                    where: { productId: order.productId },
+                  })
+                : null;
+              const webhookLinkForSplit = order.affiliateLinkId
+                ? await tx.affiliateLink.findUnique({
+                    where: { id: order.affiliateLinkId },
+                    include: { affiliate: { select: { userId: true, status: true } } },
+                  })
+                : null;
+              const webhookLinkValidForSplit =
+                webhookLinkForSplit?.status === 'ACTIVE' &&
+                webhookLinkForSplit?.productId === order.productId &&
+                webhookLinkForSplit?.affiliate?.status === 'ACTIVE' &&
+                webhookLinkForSplit?.affiliate?.userId !== product.producerId;
+              const commissionProgram =
+                webhookProgram?.enabled && webhookProgram?.active && webhookLinkValidForSplit
+                  ? webhookProgram
+                  : null;
+              const saleSplit = calculateSaleSplit(
+                order.total,
+                payment.method,
+                commissionProgram?.commissionType,
+                commissionProgram?.commissionValue,
+              );
+
               const sale =
                 await tx.sale.upsert({
                   where: {
@@ -687,6 +734,8 @@ export class PaymentsService {
                       order.affiliateLinkId,
                     amount:
                       order.total,
+                    platformFee: saleSplit.platformFee,
+                    producerNet: saleSplit.producerNet,
                     status:
                       'APPROVED',
                   },
@@ -731,19 +780,7 @@ export class PaymentsService {
                     },
                   ))
                 ) {
-                  const amount =
-                    program.commissionType ===
-                    'PERCENTAGE'
-                      ? Math.floor(
-                          (
-                            order.total *
-                            program.commissionValue
-                          ) / 100,
-                        )
-                      : Math.min(
-                          order.total,
-                          program.commissionValue,
-                        );
+                  const amount = saleSplit.commission;
 
                   if (amount > 0) {
                     await tx.commission.create({
@@ -764,6 +801,17 @@ export class PaymentsService {
                 }
               }
 
+              if (!existingSale && saleSplit.platformFee > 0) {
+                await tx.financialEntry.create({
+                  data: {
+                    paymentId: payment.id,
+                    orderId: order.id,
+                    type: 'FEE',
+                    amount: saleSplit.platformFee,
+                    description: 'Taxa da plataforma TZ Store',
+                  },
+                });
+              }
               if (!existingSale && order.couponId) {
                 await tx.coupon.update({
                   where: { id: order.couponId },
@@ -844,6 +892,7 @@ export class PaymentsService {
                 tx,
                 payment.orderId,
               );
+              await this.reversePlatformFee(tx, payment.orderId, payment.id);
 
               await tx.dispute.upsert({
                 where: {
@@ -899,6 +948,7 @@ export class PaymentsService {
                 },
               });
             await this.cancelCommissionForOrder(tx, payment.orderId);
+            await this.reversePlatformFee(tx, payment.orderId, payment.id);
             } else if (failed) {
               await tx.payment.update({
                 where: {
@@ -1056,6 +1106,13 @@ export class PaymentsService {
             ),
           },
         });
+
+        await this.reversePlatformFee(
+          tx,
+          payment.orderId,
+          paymentId,
+          amount ?? payment.amount,
+        );
 
         return refund;
       },

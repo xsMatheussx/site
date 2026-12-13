@@ -7,6 +7,7 @@ import { RedisModule } from './modules/redis/redis.module';
 import { ObservabilityModule } from './modules/observability/observability.module';
 import { AccountModule } from './modules/account/account.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { MailModule } from './modules/mail/mail.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { ObservabilityCoreModule } from './common/observability/observability-core.module';
@@ -33,7 +34,7 @@ import { DistributedRateLimitGuard } from './common/guards/distributed-rate-limi
 import { RolesGuard } from './common/guards/roles.guard';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), MailModule, SettingsModule, ObservabilityCoreModule, DatabaseModule, HealthModule, ProductsModule, OffersModule, CouponsModule, ReportsModule, UsersModule, AuthModule, AffiliatesModule, CheckoutModule, PaymentsModule, DeliveryModule, StorageModule, AdminModule, ProducerPayoutsModule, NotificationsModule, EngagementModule, FinanceModule, CardsModule, RedisModule, ObservabilityModule, AccountModule, WebhooksModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), MailModule, SettingsModule, ObservabilityCoreModule, DatabaseModule, HealthModule, ProductsModule, OffersModule, CouponsModule, ReportsModule, UsersModule, AuthModule, AffiliatesModule, CheckoutModule, PaymentsModule, DeliveryModule, StorageModule, AdminModule, ProducerPayoutsModule, NotificationsModule, EngagementModule, FinanceModule, CardsModule, RedisModule, ObservabilityModule, AccountModule, WebhooksModule, AnalyticsModule],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

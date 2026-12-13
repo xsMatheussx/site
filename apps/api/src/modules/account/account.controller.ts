@@ -41,6 +41,18 @@ export class AccountController {
     return this.service.updateProfile(req.user.id, dto);
   }
 
+  // Dados de recebimento (CPF/CNPJ, endereço, chave Pix): exigidos
+  // para produtor/afiliado sacar. Documento volta mascarado.
+  @Get('payout-data')
+  payoutData(@Req() req: AuthedRequest) {
+    return this.service.payoutData(req.user.id);
+  }
+
+  @Patch('payout-data')
+  updatePayoutData(@Req() req: AuthedRequest, @Body() dto: Record<string, unknown>) {
+    return this.service.updatePayoutData(req.user.id, dto ?? {});
+  }
+
   @HttpCode(HttpStatus.OK) @Post('change-password')
   changePassword(@Req() req: AuthedRequest, @Body() dto: ChangePasswordDto) {
     return this.service.changePassword(req.user.id, dto.currentPassword, dto.newPassword);

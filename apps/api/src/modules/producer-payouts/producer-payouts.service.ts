@@ -4,11 +4,13 @@ import { PrismaService } from '../../database/prisma.service';
 import { ListQueryDto, paginate } from '../../common/pagination';
 import { commissionGuaranteeDays } from '../../common/commission';
 import { NotificationsService, brl } from '../notifications/notifications.service';
+import { missingPayoutData, missingPayoutDataMessage } from '../../common/payout-data';
 
 /**
  * Saldo e saque do produtor, no mesmo padrão honesto do afiliado:
- * a venda paga gera saldo líquido (total - comissão de afiliado, sem
- * taxa de plataforma inventada), que fica em garantia pelo mesmo prazo
+ * a venda paga gera saldo líquido (total - taxa da plataforma -
+ * comissão de afiliado; ver common/platform-fee.ts), que fica em
+ * garantia pelo mesmo prazo
  * da comissão e depois vira sacável. O pagamento é manual: o admin
  * aprova, paga fora da plataforma e só então marca PAID.
  */
@@ -37,6 +39,8 @@ export class ProducerPayoutsService {
       where: { producerId, order: { status: 'PAID' } },
       select: {
         amount: true,
+        platformFee: true,
+        producerNet: true,
         createdAt: true,
         commission: { select: { amount: true, status: true } },
       },
@@ -47,7 +51,13 @@ export class ProducerPayoutsService {
     let nextReleaseAt: Date | null = null;
     for (const sale of sales) {
       const commission = sale.commission && sale.commission.status !== 'CANCELED' ? sale.commission.amount : 0;
-      const net = Math.max(0, sale.amount - commission);
+      // Venda nova já grava producerNet (líquido após taxa e
+      // comissão); venda antiga (taxa 0) recalcula como antes.
+      // Comissão cancelada depois devolve a parte do afiliado.
+      const net =
+        sale.platformFee > 0 || sale.producerNet > 0
+          ? Math.max(0, sale.producerNet + (sale.commission?.status === 'CANCELED' ? sale.commission.amount : 0))
+          : Math.max(0, sale.amount - commission);
       if (sale.createdAt <= cutoff) {
         released += net;
       } else {
@@ -81,7 +91,12 @@ export class ProducerPayoutsService {
 
   async balance(userId: string, roles: UserRole[]) {
     this.assertProducer(roles);
-    return this.totals(userId);
+    const [totals, profile] = await Promise.all([
+      this.totals(userId),
+      this.prisma.profile.findUnique({ where: { userId } }),
+    ]);
+    const missing = missingPayoutData(profile);
+    return { ...totals, payoutDataComplete: missing.length === 0, payoutDataMissing: missing };
   }
 
   /**
@@ -93,6 +108,14 @@ export class ProducerPayoutsService {
     if (amount !== undefined && (!Number.isInteger(amount) || amount <= 0)) {
       throw new BadRequestException('Valor de saque inválido.');
     }
+    // Sem dados de recebimento completos (CPF/CNPJ, endereço,
+    // chave Pix) o saque é bloqueado dizendo o que falta.
+    const profile = await this.prisma.profile.findUnique({ where: { userId } });
+    const missing = missingPayoutData(profile, pixKey);
+    if (missing.length > 0) {
+      throw new BadRequestException(missingPayoutDataMessage(missing));
+    }
+    const effectivePixKey = pixKey?.trim() || profile?.pixKey || null;
     return this.prisma.$transaction(async (tx) => {
       const open = await tx.payoutRequest.findFirst({
         where: { producerId: userId, kind: 'PRODUCER', status: { in: ['REQUESTED', 'APPROVED'] } },
@@ -105,7 +128,7 @@ export class ProducerPayoutsService {
         throw new BadRequestException('Valor maior que o saldo disponível para saque.');
       }
       const payout = await tx.payoutRequest.create({
-        data: { kind: 'PRODUCER', producerId: userId, amount: value, pixKey: pixKey?.trim() || null },
+        data: { kind: 'PRODUCER', producerId: userId, amount: value, pixKey: effectivePixKey },
       });
       await tx.auditLog.create({
         data: { userId, action: 'payout.requested', entity: 'PayoutRequest', entityId: payout.id, metadata: { amount: value, kind: 'PRODUCER' } },

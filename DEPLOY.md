@@ -219,7 +219,7 @@ foi restaurado é só uma esperança, não um backup.
   confirmadas livres de vulnerabilidades conhecidas. Antes de ir ao
   ar, rode `pnpm audit` onde o registro responda e corrija o que
   aparecer sem upgrade maior arriscado, fixando versões.
-- Suíte validada localmente: 104 testes e2e de API + 43 de componente
+- Suíte validada localmente: 124 testes e2e de API + 43 de componente
   web, lint/typecheck/build verdes.
 - Order bump adiado por decisão do dono.
 
@@ -227,10 +227,15 @@ foi restaurado é só uma esperança, não um backup.
 
 - **Publicar no GitHub**: o trabalho local ainda não foi enviado ao
   repositório remoto; publicar é decisão sua.
-- **Taxa da plataforma**: nenhuma taxa nova foi inventada no código;
-  o percentual/valor que a TZ Store retém de produtor/afiliado é
-  decisão comercial sua (hoje vale a comissão configurada por
-  produto e o saque manual aprovado pelo admin).
+- **Taxa da plataforma** (decidida em 2026-12-13): Pix 4,9% +
+  R$ 1,99 e cartão/boleto 8,9% + R$ 1,99 por venda, descontada do
+  produtor e configurável por `PLATFORM_FEE_*` no ambiente (ver
+  `.env.production.example`). Comissão do afiliado sobre o líquido
+  após a taxa; reembolso reverte a taxa proporcionalmente. Para o
+  split no gateway reter a taxa, preencha
+  `PAGARME_PLATFORM_RECIPIENT_ID` com o recebedor da plataforma.
+  Compra exige CPF/CNPJ válido; saque exige dados de recebimento
+  completos do produtor/afiliado.
 - **Order bump** (oferta extra no checkout): adiado por decisão sua;
   não está implementado.
 - **Gateway**: o código está integrado à Pagar.me; trocar para outro
@@ -288,7 +293,7 @@ do lockfile, sem `node_modules` prévio):
 ### 🧭 Depende de decisão sua (não é código nem pagamento)
 
 - [ ] Publicar o trabalho local no GitHub (hoje está só local)
-- [ ] Taxa da plataforma (nenhuma foi inventada no código)
+- [ ] Taxa da plataforma conferida no ambiente (`PLATFORM_FEE_*`) e `PAGARME_PLATFORM_RECIPIENT_ID` preenchido
 - [ ] Order bump no checkout (adiado; não implementado)
 - [ ] Manter Pagar.me ou trocar de gateway (troca = integração nova)
 - [ ] Prints de divulgação da loja (opcional, quando pedir)

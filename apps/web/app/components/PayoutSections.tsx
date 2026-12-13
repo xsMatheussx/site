@@ -137,8 +137,14 @@ function PayoutsPanel({ kind }: { kind: "affiliate" | "producer" }) {
           <p>
             {kind === "affiliate"
               ? `A comissão fica em garantia por ${balance.guaranteeDays} dia(s) após a venda (janela de reembolso) e depois vira saldo sacável.`
-              : `O valor líquido da venda (total menos a comissão do afiliado) fica em garantia por ${balance.guaranteeDays} dia(s) e depois vira saldo sacável.`}
+              : `O valor líquido da venda (total menos a taxa da plataforma e a comissão do afiliado) fica em garantia por ${balance.guaranteeDays} dia(s) e depois vira saldo sacável.`}
           </p>
+          {balance.payoutDataComplete === false && (
+            <p role="alert">
+              Antes de sacar, complete seus dados de recebimento (CPF/CNPJ, endereço e chave Pix)
+              em Conta → Perfil. Falta: {(balance.payoutDataMissing ?? []).map((m: any) => m.label).join(", ")}.
+            </p>
+          )}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", maxWidth: 640 }}>
             <input
               style={{ ...inputStyle, flex: "1 1 260px" }}

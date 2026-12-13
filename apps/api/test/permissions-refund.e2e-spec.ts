@@ -89,7 +89,7 @@ describe('TZ convidado/permissões/refund (e2e)', () => {
     const guestEmail = `convidado-${suffix}@tz.test`;
     const order = await req('/checkout/orders', {
       method: 'POST',
-      body: { slug, name: 'Convidado Teste', email: guestEmail, method: 'pix' },
+      body: { slug, name: 'Convidado Teste', email: guestEmail, method: 'pix', document: '52998224725' },
     });
     expect(order.status).toBe(201);
     const confirm = await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });
@@ -119,7 +119,7 @@ describe('TZ convidado/permissões/refund (e2e)', () => {
     const buyer = await registerAndLogin(buyerEmail, 'Comprador Refund');
     const order = await req('/checkout/orders', {
       method: 'POST', token: buyer,
-      body: { slug, name: 'Comprador Refund', email: buyerEmail, method: 'pix' },
+      body: { slug, name: 'Comprador Refund', email: buyerEmail, method: 'pix', document: '52998224725' },
     });
     expect(order.status).toBe(201);
     await req(`/checkout/orders/${order.json.orderId}/confirm`, { method: 'POST', body: { checkoutToken: order.json.checkoutToken } });

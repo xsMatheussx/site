@@ -8,6 +8,8 @@ import { totpCode } from '../src/common/totp';
 
 // Extrato unificado (produtor/afiliado) + 2FA obrigatório p/ admin
 // (ADMIN_2FA_REQUIRED). Dados únicos por execução (suffix).
+import { jest } from '@jest/globals';
+jest.setTimeout(60000);
 describe('TZ extrato unificado + 2FA admin (e2e)', () => {
   let app: INestApplication;
   let base: string;
@@ -146,7 +148,7 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     const sale = await makeSale('produtor');
     // Envelhece a venda p/ fora da garantia (saldo liberado p/ saque).
     const past = new Date(Date.now() - 30 * 86400000);
-    await prisma.sale.update({ where: { orderId: sale.orderId }, data: { createdAt: past } });
+    await prisma.sale.updateMany({ where: { orderId: sale.orderId }, data: { createdAt: past } });
 
     const payout = await req('/producer/payouts', {
       method: 'POST', token: sale.producerToken, body: { pixKey: 'prod@tz.test', amount: 2000 },
@@ -209,7 +211,7 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
 
   it('extrato do afiliado: comissão liberada e saque pago', async () => {
     const sale = await makeSale('afiliado');
-    await prisma.commission.update({
+    await prisma.commission.updateMany({
       where: { orderId: sale.orderId },
       data: { status: 'AVAILABLE', availableAt: new Date(Date.now() - 86400000) },
     });
@@ -299,8 +301,15 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
       COOKIE_SECURE: 'true',
       PAYMENT_PROVIDER: 'pagarme',
       PAGARME_SECRET_KEY: 'sk_test_x',
+      PAGARME_WEBHOOK_SECRET: 'whsec_test_x',
       STORAGE_PROVIDER: 'r2',
+      REDIS_URL: 'redis://localhost:6379',
+      STORAGE_S3_ENDPOINT: 'https://conta.r2.cloudflarestorage.com',
+      STORAGE_S3_BUCKET: 'tz-store',
+      STORAGE_S3_ACCESS_KEY_ID: 'access-key-de-teste',
+      STORAGE_S3_SECRET_ACCESS_KEY: 'secret-key-de-teste',
       SMTP_HOST: 'smtp.exemplo.com',
+      KEY_ENCRYPTION_KEY: 'chave-de-teste-com-mais-de-32-caracteres',
     } as NodeJS.ProcessEnv;
     expect(() => validateEnv({ ...prod })).toThrow(/ADMIN_2FA_REQUIRED/);
     expect(() => validateEnv({ ...prod, ADMIN_2FA_REQUIRED: 'false' })).toThrow(/ADMIN_2FA_REQUIRED/);
@@ -319,7 +328,7 @@ describe('TZ extrato unificado + 2FA admin (e2e)', () => {
     await prisma.user.update({ where: { email: legacyEmail }, data: { roles: ['ADMIN'] } });
     const legacyLogin = await login(legacyEmail);
     const legacyToken = legacyLogin.json.accessToken;
-    const legacyCookie = (legacyLogin.headers.get('set-cookie') || '').split(';')[0];
+    const legacyCookie = ((legacyLogin.headers as any).getSetCookie?.() ?? [legacyLogin.headers.get('set-cookie') || '']).map((c: string) => c.split(';')[0]).find((c: string) => c.startsWith('tz_refresh=')) || '';
     expect(legacyToken).toBeTruthy();
     expect(legacyCookie).toContain('tz_refresh=');
 

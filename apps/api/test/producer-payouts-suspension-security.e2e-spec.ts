@@ -86,8 +86,8 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
   /** Envelhece venda e comissão para fora da janela de garantia. */
   async function backdateSale(orderId: string) {
     const past = new Date(Date.now() - 30 * 86400000);
-    await prisma.sale.update({ where: { orderId }, data: { createdAt: past } });
-    await prisma.commission.update({ where: { orderId }, data: { availableAt: past } });
+    await prisma.sale.updateMany({ where: { orderId }, data: { createdAt: past } });
+    await prisma.commission.updateMany({ where: { orderId }, data: { availableAt: past } });
   }
 
   beforeAll(async () => {
@@ -280,7 +280,7 @@ describe('TZ payout produtor/suspensão/segurança (e2e)', () => {
 
     // Dados preservados: produto e venda continuam existindo.
     expect(await prisma.product.findUnique({ where: { id: sale.productId } })).toBeTruthy();
-    expect(await prisma.sale.findUnique({ where: { orderId: sale.orderId } })).toBeTruthy();
+    expect(await prisma.sale.findFirst({ where: { orderId: sale.orderId } })).toBeTruthy();
     const listed = await req(`/admin/users?q=${encodeURIComponent(sale.producerEmail)}`, { token: adminToken });
     expect(listed.json.data[0]).toMatchObject({ status: 'SUSPENDED' });
 

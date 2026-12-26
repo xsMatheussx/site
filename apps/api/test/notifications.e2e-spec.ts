@@ -131,8 +131,8 @@ describe('TZ notificações internas (e2e)', () => {
 
     // Comissão liberada após a garantia.
     const past = new Date(Date.now() - 30 * 86400000);
-    await prisma.sale.update({ where: { orderId: order.json.orderId }, data: { createdAt: past } });
-    await prisma.commission.update({ where: { orderId: order.json.orderId }, data: { availableAt: past } });
+    await prisma.sale.updateMany({ where: { orderId: order.json.orderId }, data: { createdAt: past } });
+    await prisma.commission.updateMany({ where: { orderId: order.json.orderId }, data: { availableAt: past } });
     expect((await req('/admin/commissions/release-due', { method: 'POST', token: adminToken, body: {} })).status).toBe(200);
     // Rodar de novo não duplica.
     await req('/admin/commissions/release-due', { method: 'POST', token: adminToken, body: {} });

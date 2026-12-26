@@ -1,17 +1,18 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 import { CreateOfferDto } from './dto/create-offer.dto';
 import { UpdateOfferDto } from './dto/update-offer.dto';
 
 @Injectable()
 export class OffersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly organizations: OrganizationsService) {}
 
   private async assertProductOwner(productId: string, userId: string, roles: UserRole[]) {
     const product = await this.prisma.product.findUnique({ where: { id: productId } });
     if (!product) throw new NotFoundException('Produto não encontrado.');
-    if (product.producerId !== userId && !roles.includes(UserRole.ADMIN)) throw new ForbiddenException('Você não possui este produto.');
+    await this.organizations.assertProductAccess(product, userId, roles, true);
     return product;
   }
 

@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 import { CreateCouponDto } from './dto/create-coupon.dto';
 import { UpdateCouponDto } from './dto/update-coupon.dto';
 
@@ -10,14 +11,12 @@ export function normalizeCouponCode(code: string) {
 
 @Injectable()
 export class CouponsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly organizations: OrganizationsService) {}
 
   private async assertProductOwner(productId: string, userId: string, roles: UserRole[]) {
     const product = await this.prisma.product.findUnique({ where: { id: productId } });
     if (!product) throw new NotFoundException('Produto não encontrado.');
-    if (product.producerId !== userId && !roles.includes(UserRole.ADMIN)) {
-      throw new ForbiddenException('Você não possui este produto.');
-    }
+    await this.organizations.assertProductAccess(product, userId, roles, true);
     return product;
   }
 

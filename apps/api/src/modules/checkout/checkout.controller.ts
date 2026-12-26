@@ -13,6 +13,12 @@ export class CheckoutController {
   }
 
   @Public()
+  @Post('quote-cart')
+  quoteCart(@Req() req: any, @Body() body: any) {
+    return this.checkoutService.quoteCart(body, req.user?.id);
+  }
+
+  @Public()
   @Post('orders')
   create(@Req() req: any, @Body() body: any) {
     return this.checkoutService.create(req.user?.id, body);

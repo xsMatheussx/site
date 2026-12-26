@@ -189,6 +189,39 @@ async function main() {
     passwordHash,
   );
 
+  // Tenant do produtor do seed (mesma organização pessoal do backfill).
+  const organization = await prisma.organization.upsert({
+    where: { slug: `org-${producer.id}` },
+    update: {},
+    create: {
+      name: 'Produtor TZ (dev)',
+      slug: `org-${producer.id}`,
+      createdById: producer.id,
+    },
+  });
+  await prisma.membership.upsert({
+    where: {
+      organizationId_userId: { organizationId: organization.id, userId: producer.id },
+    },
+    update: { role: 'OWNER' },
+    create: { organizationId: organization.id, userId: producer.id, role: 'OWNER' },
+  });
+
+
+  // Planos SaaS (mesmos ids/valores iniciais da migration; o admin
+  // edita preço/limites depois pelo CRUD — seed não sobrescreve
+  // ajustes feitos no banco, só cria o que falta).
+  const PLANS = [
+    { id: 'plan_free', name: 'Gratuito', slug: 'gratuito', description: 'Para começar a vender na TZ Store.', priceMonthlyCents: 0, priceYearlyCents: 0, maxProducts: 10, maxAffiliates: 25, maxSalesPerMonth: 500, reportsAccess: true, advancedReports: false, trialDays: 0, isFree: true, sortOrder: 0 },
+    { id: 'plan_basic', name: 'Básico', slug: 'basico', description: 'Para quem já vende com regularidade.', priceMonthlyCents: 2990, priceYearlyCents: 29900, maxProducts: 50, maxAffiliates: 200, maxSalesPerMonth: 5000, reportsAccess: true, advancedReports: false, feePixPercent: 3.9, feePixFixedCents: 149, feeCardPercent: 7.9, feeCardFixedCents: 149, trialDays: 14, isFree: false, sortOrder: 1 },
+    { id: 'plan_pro', name: 'Profissional', slug: 'profissional', description: 'Para operações em crescimento, com relatórios avançados e taxa menor.', priceMonthlyCents: 7990, priceYearlyCents: 79900, maxProducts: 200, maxAffiliates: 1000, maxSalesPerMonth: 25000, reportsAccess: true, advancedReports: true, feePixPercent: 2.9, feePixFixedCents: 99, feeCardPercent: 6.9, feeCardFixedCents: 99, trialDays: 14, isFree: false, sortOrder: 2 },
+    { id: 'plan_premium', name: 'Premium', slug: 'premium', description: 'Limites liberados e a menor taxa da plataforma.', priceMonthlyCents: 19990, priceYearlyCents: 199900, maxProducts: null, maxAffiliates: null, maxSalesPerMonth: null, reportsAccess: true, advancedReports: true, feePixPercent: 1.9, feePixFixedCents: 99, feeCardPercent: 5.9, feeCardFixedCents: 99, trialDays: 14, isFree: false, sortOrder: 3 },
+  ];
+  for (const plan of PLANS) {
+    await prisma.plan.upsert({ where: { slug: plan.slug }, update: {}, create: plan });
+  }
+  console.log(`planos SaaS: ${PLANS.map((p) => p.slug).join(', ')}`);
+
   const storageRoot =
     process.env.STORAGE_LOCAL_DIR ?? join(__dirname, 'storage');
   if (!existsSync(storageRoot)) mkdirSync(storageRoot, { recursive: true });
@@ -205,6 +238,7 @@ async function main() {
       },
       create: {
         producerId: producer.id,
+        organizationId: organization.id,
         slug: item.slug,
         name: item.name,
         description: item.description,

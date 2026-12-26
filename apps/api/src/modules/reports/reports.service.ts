@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { centsToDecimal, csvHeaderLine, csvRowLine } from '../../common/csv/csv';
+import { BillingService } from '../billing/billing.service';
 
 /** Linhas por página nas exportações CSV (paginação por cursor + streaming,
  *  sem teto total: exporta quantas linhas existirem). */
@@ -11,7 +12,10 @@ type PageFetcher<T extends { id: string }> = (cursorId?: string) => Promise<T[]>
 
 @Injectable()
 export class ReportsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly billing: BillingService,
+  ) {}
 
   /** Gera o CSV em pedaços, buscando página a página por cursor. */
   private async *streamCsv<T extends { id: string }>(
@@ -38,15 +42,33 @@ export class ReportsService {
     };
   }
 
-  /** Vendas do produtor (admin exporta todas). */
+  /** Vendas do produtor e das organizações dele (admin exporta todas). */
   producerSalesCsv(userId: string, roles: UserRole[]): AsyncGenerator<string> {
     const isAdmin = roles.includes(UserRole.ADMIN);
     if (!isAdmin && !roles.includes(UserRole.PRODUCER)) throw new ForbiddenException('Apenas produtores.');
+    // Escopo do tenant resolvido na primeira página: vendas próprias
+    // + vendas das organizações das quais o usuário é membro.
+    let organizationIds: string[] | null = null;
+    const tenantWhere = async () => {
+      if (isAdmin) return {};
+      // Acesso a relatórios conforme o plano da organização.
+      if (!organizationIds) await this.billing.assertReportsAccess(userId, roles);
+      if (!organizationIds) {
+        const rows = await this.prisma.membership.findMany({
+          where: { userId },
+          select: { organizationId: true },
+        });
+        organizationIds = rows.map((r) => r.organizationId);
+      }
+      return {
+        OR: [{ producerId: userId }, { organizationId: { in: organizationIds } }],
+      };
+    };
     return this.streamCsv(
       ['venda_id', 'data', 'produto', 'slug', 'comprador', 'email_comprador', 'status_pedido', 'subtotal_brl', 'desconto_brl', 'cupom', 'total_brl', 'comissao_afiliado_brl', 'status_comissao'],
-      (cursorId) =>
+      async (cursorId) =>
         this.prisma.sale.findMany({
-          where: isAdmin ? {} : { producerId: userId },
+          where: await tenantWhere(),
           include: {
             product: { select: { name: true, slug: true } },
             order: {

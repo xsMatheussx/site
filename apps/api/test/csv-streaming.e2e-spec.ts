@@ -35,7 +35,7 @@ describe('TZ CSV streaming/paginação', () => {
         },
       },
     };
-    const service = new ReportsService(fakePrisma as any);
+    const service = new ReportsService(fakePrisma as any, { assertReportsAccess: async () => undefined } as any);
 
     let csv = '';
     let chunks = 0;
@@ -57,7 +57,7 @@ describe('TZ CSV streaming/paginação', () => {
   });
 
   it('sem permissão, lança antes de gerar qualquer linha', () => {
-    const service = new ReportsService({} as any);
+    const service = new ReportsService({} as any, { assertReportsAccess: async () => undefined } as any);
     expect(() => service.adminOrdersCsv([UserRole.BUYER])).toThrow('Admin somente.');
     expect(() => service.producerSalesCsv('u1', [UserRole.BUYER])).toThrow('Apenas produtores.');
     expect(() => service.affiliateCommissionsCsv('u1', [UserRole.BUYER])).toThrow('Apenas afiliados.');

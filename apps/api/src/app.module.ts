@@ -8,6 +8,13 @@ import { ObservabilityModule } from './modules/observability/observability.modul
 import { AccountModule } from './modules/account/account.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { OrganizationsModule } from './modules/organizations/organizations.module';
+import { BillingModule } from './modules/billing/billing.module';
+import { KeysModule } from './modules/keys/keys.module';
+import { JobsModule } from './modules/jobs/jobs.module';
+import { IntegrationsModule } from './modules/integrations/integrations.module';
+import { DashboardsModule } from './modules/dashboards/dashboards.module';
+import { AuditContextInterceptor } from './common/audit-context.interceptor';
 import { MailModule } from './modules/mail/mail.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { ObservabilityCoreModule } from './common/observability/observability-core.module';
@@ -34,12 +41,13 @@ import { DistributedRateLimitGuard } from './common/guards/distributed-rate-limi
 import { RolesGuard } from './common/guards/roles.guard';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), MailModule, SettingsModule, ObservabilityCoreModule, DatabaseModule, HealthModule, ProductsModule, OffersModule, CouponsModule, ReportsModule, UsersModule, AuthModule, AffiliatesModule, CheckoutModule, PaymentsModule, DeliveryModule, StorageModule, AdminModule, ProducerPayoutsModule, NotificationsModule, EngagementModule, FinanceModule, CardsModule, RedisModule, ObservabilityModule, AccountModule, WebhooksModule, AnalyticsModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), MailModule, SettingsModule, ObservabilityCoreModule, DatabaseModule, HealthModule, ProductsModule, OffersModule, CouponsModule, ReportsModule, UsersModule, AuthModule, AffiliatesModule, CheckoutModule, PaymentsModule, DeliveryModule, StorageModule, AdminModule, ProducerPayoutsModule, NotificationsModule, EngagementModule, FinanceModule, CardsModule, RedisModule, ObservabilityModule, AccountModule, WebhooksModule, AnalyticsModule, OrganizationsModule, BillingModule, KeysModule, JobsModule, IntegrationsModule, DashboardsModule],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: DistributedRateLimitGuard },
     { provide: APP_INTERCEPTOR, useClass: RequestLoggerInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: AuditContextInterceptor },
   ],
 })
 export class AppModule {}

@@ -2,10 +2,11 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { UserRole } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../database/prisma.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly organizations: OrganizationsService) {}
 
   async create(email: string, password: string, name: string, roles: UserRole[] = [UserRole.BUYER]) {
     const normalizedEmail = email.trim().toLowerCase();
@@ -44,14 +45,19 @@ export class UsersService {
       emailVerifiedAt: true, createdAt: true,
       profile: { select: { name: true, bio: true, avatarUrl: true } },
     } as const;
-    if (user.roles.includes(role)) {
-      return this.prisma.user.findUnique({ where: { id: userId }, select });
+    const updated = user.roles.includes(role)
+      ? await this.prisma.user.findUnique({ where: { id: userId }, select })
+      : await this.prisma.user.update({
+          where: { id: userId },
+          data: { roles: { push: role } },
+          select,
+        });
+    // Virar produtor cria o tenant pessoal (OWNER) na hora; produtos
+    // e o plano futuro penduram nessa organização.
+    if (role === UserRole.PRODUCER) {
+      await this.organizations.ensurePersonalOrganization(userId);
     }
-    return this.prisma.user.update({
-      where: { id: userId },
-      data: { roles: { push: role } },
-      select,
-    });
+    return updated;
   }
 
   async close() { await this.prisma.$disconnect(); }

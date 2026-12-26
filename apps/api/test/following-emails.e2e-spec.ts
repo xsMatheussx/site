@@ -242,7 +242,7 @@ describe('TZ seguindo + e-mails transacionais (e2e)', () => {
   it('saque aprovado e pago enviam e-mail ao dono', async () => {
     // Envelhece a venda para fora da janela de garantia.
     const past = new Date(Date.now() - 30 * 86400000);
-    await prisma.sale.update({ where: { orderId }, data: { createdAt: past } });
+    await prisma.sale.updateMany({ where: { orderId }, data: { createdAt: past } });
 
     const payout = await req('/producer/payouts', {
       method: 'POST', token: producerToken, body: { pixKey: 'prod@pix.test', amount: 2000 },

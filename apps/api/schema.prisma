@@ -21,6 +21,18 @@ enum UserRole {
   ADMIN
 }
 
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum OrganizationInvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
 enum ProductStatus {
   DRAFT
   PUBLISHED
@@ -32,14 +44,45 @@ enum ProductType {
   COURSE
   CONTENT
   COMMUNITY
+  GAME_KEY
+}
+
+// Plataforma de ativação da key. Steam é a principal; Minecraft é a
+// exceção Microsoft PC (minecraft.net/redeem) e nunca é rotulado Steam.
+enum GamePlatform {
+  STEAM
+  MICROSOFT_PC
+}
+
+enum KeyUnitStatus {
+  AVAILABLE
+  RESERVED
+  DELIVERED
+  REVOKED
+  CHARGEBACK
+}
+
+enum KeyReservationStatus {
+  ACTIVE
+  RELEASED
+  EXPIRED
+  DELIVERED
 }
 
 enum OrderStatus {
   PENDING
   AWAITING_PAYMENT
   PAID
+  PARTIALLY_REFUNDED
   CANCELED
   REFUNDED
+}
+
+enum OrderItemStatus {
+  PENDING
+  PAID
+  REFUNDED
+  CANCELED
 }
 
 enum PaymentStatus {
@@ -112,73 +155,78 @@ enum ConsentType {
 }
 
 model User {
-  id                       String                    @id @default(cuid())
-  email                    String                    @unique
-  passwordHash             String
-  name                     String
-  status                   UserStatus                @default(ACTIVE)
-  roles                    UserRole[]
-  emailVerifiedAt          DateTime?
-  pendingEmail             String?
-  deletedAt                DateTime?
-  totpSecret               String?
-  totpEnabledAt            DateTime?
-  suspendedAt              DateTime?
-  suspensionReason         String?
-  createdAt                DateTime                  @default(now())
-  updatedAt                DateTime                  @updatedAt
+  id               String     @id @default(cuid())
+  email            String     @unique
+  passwordHash     String
+  name             String
+  status           UserStatus @default(ACTIVE)
+  roles            UserRole[]
+  emailVerifiedAt  DateTime?
+  pendingEmail     String?
+  deletedAt        DateTime?
+  totpSecret       String?
+  totpEnabledAt    DateTime?
+  suspendedAt      DateTime?
+  suspensionReason String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
-  profile                  Profile?
-  paymentAccount           PaymentAccount?
-  products                 Product[]
-  producedSales            Sale[]                    @relation("SaleProducer")
-  affiliate                Affiliate?
-  customers                Customer[]
-  refreshSessions          RefreshSession[]
-  passwordResetTokens      PasswordResetToken[]
-  emailVerificationTokens  EmailVerificationToken[]
-  emailChangeTokens        EmailChangeToken[]
-  totpRecoveryCodes        TotpRecoveryCode[]
-  totpChallenges           TotpChallenge[]
-  reviewedPayouts          PayoutRequest[]           @relation("PayoutReviewer")
-  producerPayouts          PayoutRequest[]           @relation("ProducerPayouts")
-  updatedSettings          PlatformSetting[]
-  consents                 Consent[]
-  auditLogs                AuditLog[]
-  notifications            Notification[]
-  productReviews           ProductReview[]
-  favorites                Favorite[]
-  moderatedReviews         ProductReview[] @relation("ReviewModerator")
-  reviewReports            ReviewReport[]  @relation("ReviewReporter")
-  resolvedReviewReports    ReviewReport[]  @relation("ReviewReportResolver")
-  followingProducers       ProducerFollow[] @relation("ProducerFollower")
-  producerFollowers        ProducerFollow[] @relation("ProducerFollowed")
-  reviewHelpfulVotes       ReviewHelpfulVote[]
+  profile                     Profile?
+  paymentAccount              PaymentAccount?
+  products                    Product[]
+  producedSales               Sale[]                   @relation("SaleProducer")
+  affiliate                   Affiliate?
+  customers                   Customer[]
+  refreshSessions             RefreshSession[]
+  passwordResetTokens         PasswordResetToken[]
+  emailVerificationTokens     EmailVerificationToken[]
+  emailChangeTokens           EmailChangeToken[]
+  totpRecoveryCodes           TotpRecoveryCode[]
+  totpChallenges              TotpChallenge[]
+  reviewedPayouts             PayoutRequest[]          @relation("PayoutReviewer")
+  producerPayouts             PayoutRequest[]          @relation("ProducerPayouts")
+  updatedSettings             PlatformSetting[]
+  consents                    Consent[]
+  auditLogs                   AuditLog[]
+  notifications               Notification[]
+  productReviews              ProductReview[]
+  favorites                   Favorite[]
+  moderatedReviews            ProductReview[]          @relation("ReviewModerator")
+  reviewReports               ReviewReport[]           @relation("ReviewReporter")
+  resolvedReviewReports       ReviewReport[]           @relation("ReviewReportResolver")
+  followingProducers          ProducerFollow[]         @relation("ProducerFollower")
+  producerFollowers           ProducerFollow[]         @relation("ProducerFollowed")
+  reviewHelpfulVotes          ReviewHelpfulVote[]
+  memberships                 Membership[]
+  createdOrganizations        Organization[]           @relation("OrganizationCreator")
+  sentOrganizationInvitations OrganizationInvitation[] @relation("OrganizationInviter")
+  createdApiKeys              ApiKey[]                 @relation("ApiKeyCreator")
+  createdWebhookEndpoints     WebhookEndpoint[]        @relation("WebhookEndpointCreator")
 
   @@index([email])
   @@index([roles], type: Gin)
 }
 
 model PaymentAccount {
-  id                  String                @id @default(cuid())
-  userId              String                @unique
-  provider             String
-  externalRecipientId String?               @unique
+  id                  String               @id @default(cuid())
+  userId              String               @unique
+  provider            String
+  externalRecipientId String?              @unique
   status              PaymentAccountStatus @default(PENDING)
   metadata            Json?
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Profile {
-  id        String   @id @default(cuid())
-  userId    String   @unique
-  name      String?
-  bio       String?
-  avatarUrl String?
-  phone     String?
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  name          String?
+  bio           String?
+  avatarUrl     String?
+  phone         String?
   // Dados de recebimento (produtor/afiliado): obrigatórios para sacar.
   // document guarda só os dígitos do CPF/CNPJ validado.
   legalName     String?
@@ -192,8 +240,8 @@ model Profile {
   city          String?
   state         String?
   pixKey        String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -201,20 +249,25 @@ model Profile {
 }
 
 model Product {
-  id          String        @id @default(cuid())
-  producerId  String
-  name        String
-  slug        String        @unique
-  description String?
-  category    String       @default("Outros")
-  coverUrl    String?
-  type        ProductType
-  status      ProductStatus @default(DRAFT)
-  publishedAt DateTime?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id             String        @id @default(cuid())
+  producerId     String
+  organizationId String
+  name           String
+  slug           String        @unique
+  description    String?
+  category       String        @default("Outros")
+  coverUrl       String?
+  type           ProductType
+  // Só para GAME_KEY: plataforma de ativação e alerta de estoque baixo.
+  platform          GamePlatform?
+  lowStockThreshold Int           @default(5)
+  status         ProductStatus @default(DRAFT)
+  publishedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
-  producer          User              @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  producer          User               @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   files             ProductFile[]
   offers            Offer[]
   affiliatePrograms AffiliateProgram[]
@@ -226,8 +279,15 @@ model Product {
   coupons           Coupon[]
   reviews           ProductReview[]
   favorites         Favorite[]
+  keyUnits          KeyUnit[]
+  keyDeliveries     KeyDelivery[]
+  orderItems        OrderItem[]
+  orderBump         OrderBump?  @relation("OrderBumpSource")
+  bumpOffers        OrderBump[] @relation("OrderBumpTarget")
 
   @@index([producerId])
+  @@index([organizationId])
+  @@index([organizationId, status])
   @@index([status])
   @@index([status, publishedAt])
   @@index([status, category])
@@ -248,19 +308,20 @@ model ProductFile {
 }
 
 model Offer {
-  id         String   @id @default(cuid())
-  productId  String
-  name       String
-  price      Int
-  startsAt   DateTime?
-  endsAt     DateTime?
-  active     Boolean  @default(true)
-  status     String   @default("ACTIVE")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id        String    @id @default(cuid())
+  productId String
+  name      String
+  price     Int
+  startsAt  DateTime?
+  endsAt    DateTime?
+  active    Boolean   @default(true)
+  status    String    @default("ACTIVE")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  orders  Order[]
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orders     Order[]
+  orderItems OrderItem[]
 
   @@index([productId])
   @@index([productId, status, price])
@@ -278,8 +339,9 @@ model Coupon {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  orders  Order[]
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orders     Order[]
+  orderItems OrderItem[]
 
   @@unique([productId, code])
   @@index([productId])
@@ -292,7 +354,7 @@ model Affiliate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   applications AffiliateApplication[]
   links        AffiliateLink[]
   commissions  Commission[]
@@ -302,18 +364,18 @@ model Affiliate {
 }
 
 model AffiliateProgram {
-  id             String   @id @default(cuid())
-  productId      String   @unique
-  commissionType String
+  id              String   @id @default(cuid())
+  productId       String   @unique
+  commissionType  String
   commissionValue Int
-  active         Boolean  @default(true)
-  enabled        Boolean  @default(true)
-  approvalMode   String   @default("AUTO")
-  rules          String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  active          Boolean  @default(true)
+  enabled         Boolean  @default(true)
+  approvalMode    String   @default("AUTO")
+  rules           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  product      Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product      Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
   applications AffiliateApplication[]
   links        AffiliateLink[]
 
@@ -321,14 +383,14 @@ model AffiliateProgram {
 }
 
 model AffiliateApplication {
-  id                 String                    @id @default(cuid())
+  id                 String                     @id @default(cuid())
   affiliateId        String
   affiliateProgramId String
   status             AffiliateApplicationStatus @default(PENDING)
-  createdAt          DateTime                  @default(now())
-  updatedAt          DateTime                  @updatedAt
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
 
-  affiliate       Affiliate        @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  affiliate        Affiliate        @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
   affiliateProgram AffiliateProgram @relation(fields: [affiliateProgramId], references: [id], onDelete: Cascade)
 
   @@unique([affiliateId, affiliateProgramId])
@@ -347,9 +409,10 @@ model AffiliateLink {
   affiliate Affiliate        @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
   program   AffiliateProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
   product   Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
-  orders    Order[]
-  sales     Sale[]
-  clicks    AffiliateClick[]
+  orders     Order[]
+  sales      Sale[]
+  orderItems OrderItem[]
+  clicks     AffiliateClick[]
 
   @@index([affiliateId])
   @@index([programId])
@@ -368,6 +431,7 @@ model Customer {
   user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   orders   Order[]
   accesses Access[]
+  keyDeliveries KeyDelivery[]
 
   @@index([userId])
   @@index([email])
@@ -383,10 +447,11 @@ model Order {
   couponCode      String?
   status          OrderStatus @default(PENDING)
   amount          Int
-  subtotal        Int          @default(0)
-  discount        Int          @default(0)
+  subtotal        Int         @default(0)
+  discount        Int         @default(0)
   total           Int
   currency        String      @default("BRL")
+  idempotencyKey  String?     @unique
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -396,11 +461,14 @@ model Order {
   affiliateLink    AffiliateLink?   @relation(fields: [affiliateLinkId], references: [id], onDelete: SetNull)
   coupon           Coupon?          @relation(fields: [couponId], references: [id], onDelete: SetNull)
   payment          Payment?
-  sale             Sale?
-  commission       Commission?
-  access           Access?
+  items            OrderItem[]
+  sales            Sale[]
+  commissions      Commission[]
+  accesses         Access[]
   financialEntries FinancialEntry[]
   review           ProductReview?
+  keyReservations  KeyReservation[]
+  keyDeliveries    KeyDelivery[]
 
   @@index([customerId])
   @@index([productId])
@@ -422,17 +490,19 @@ model Payment {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  order           Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  refunds         Refund[]
-  disputes        Dispute[]
+  order            Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refunds          Refund[]
+  disputes         Dispute[]
   financialEntries FinancialEntry[]
 }
 
 model Sale {
   id              String   @id @default(cuid())
-  orderId         String   @unique
+  orderId         String
+  orderItemId     String?  @unique
   productId       String
   producerId      String
+  organizationId  String
   affiliateId     String?
   affiliateLinkId String?
   amount          Int
@@ -448,17 +518,22 @@ model Sale {
   order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product       Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
   producer      User           @relation("SaleProducer", fields: [producerId], references: [id], onDelete: Restrict)
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   affiliate     Affiliate?     @relation(fields: [affiliateId], references: [id], onDelete: SetNull)
   affiliateLink AffiliateLink? @relation(fields: [affiliateLinkId], references: [id], onDelete: SetNull)
   commission    Commission?
+  keyDeliveries KeyDelivery[]
+  orderItem     OrderItem?    @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
 
   @@index([producerId, createdAt])
+  @@index([organizationId, createdAt])
   @@index([productId, createdAt])
 }
 
 model Commission {
   id              String           @id @default(cuid())
-  orderId         String           @unique
+  orderId         String
+  orderItemId     String?          @unique
   saleId          String           @unique
   affiliateId     String
   amount          Int
@@ -473,6 +548,7 @@ model Commission {
   updatedAt       DateTime         @updatedAt
 
   order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem     OrderItem?     @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
   sale          Sale           @relation(fields: [saleId], references: [id], onDelete: Cascade)
   affiliate     Affiliate      @relation(fields: [affiliateId], references: [id], onDelete: Restrict)
   payoutRequest PayoutRequest? @relation(fields: [payoutRequestId], references: [id], onDelete: SetNull)
@@ -574,7 +650,8 @@ model Access {
   id              String       @id @default(cuid())
   customerId      String
   productId       String
-  orderId         String?      @unique
+  orderId         String?
+  orderItemId     String?      @unique
   accessTokenHash String?      @unique
   status          AccessStatus @default(ACTIVE)
   grantedAt       DateTime     @default(now())
@@ -584,7 +661,8 @@ model Access {
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  order    Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  order     Order?     @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
 
   @@unique([customerId, productId])
   @@index([customerId])
@@ -630,33 +708,45 @@ model Lesson {
 }
 
 model WebhookEvent {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   provider        String
   externalEventId String
   eventType       String?
   payload         Json
-  status          String   @default("RECEIVED")
+  status          String    @default("RECEIVED")
   processedAt     DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@unique([provider, externalEventId])
   @@index([provider])
 }
 
+// Trilha de auditoria. userId = ator (null = sistema/job), entity/
+// entityId = alvo. organizationId é o tenant quando a ação é de uma
+// organização (null em ação de plataforma/conta); ip/userAgent só
+// quando a ação passa por uma requisição HTTP identificável.
+// metadata guarda ids/contagens — nunca segredo, key ou token.
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String?
-  action    String
-  entity    String?
-  entityId  String?
-  metadata  Json?
-  createdAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  userId         String?
+  organizationId String?
+  action         String
+  entity         String?
+  entityId       String?
+  metadata       Json?
+  ip             String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
 
-  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([entity, entityId])
+  @@index([organizationId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
 }
 
 // Notificação interna (sino do painel). `type` é um código estável
@@ -680,12 +770,12 @@ model Notification {
 }
 
 model RefreshSession {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  tokenHash String   @unique
+  tokenHash String    @unique
   expiresAt DateTime
   revokedAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -695,6 +785,7 @@ model RefreshSession {
 model Refund {
   id               String       @id @default(cuid())
   paymentId        String
+  orderItemId      String?
   amount           Int
   reason           String?
   status           RefundStatus @default(PENDING)
@@ -702,9 +793,11 @@ model Refund {
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
-  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment   Payment    @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
 
   @@index([paymentId])
+  @@index([orderItemId])
 }
 
 model Dispute {
@@ -740,12 +833,12 @@ model FinancialEntry {
 }
 
 model PasswordResetToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  tokenHash String   @unique
+  tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -753,12 +846,12 @@ model PasswordResetToken {
 }
 
 model EmailVerificationToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  tokenHash String   @unique
+  tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -780,6 +873,7 @@ model Consent {
   @@index([userId])
   @@index([type])
 }
+
 model AffiliateClick {
   id          String   @id @default(cuid())
   affiliateId String
@@ -801,25 +895,25 @@ model AffiliateClick {
 // Avaliação de comprador: uma por pedido pago (orderId único).
 // hiddenAt preenchido = ocultada pela moderação (fora da média e da lista pública).
 model ProductReview {
-  id          String    @id @default(cuid())
-  productId   String
-  userId      String
-  orderId     String    @unique
-  rating      Int
-  comment     String?
+  id              String    @id @default(cuid())
+  productId       String
+  userId          String
+  orderId         String    @unique
+  rating          Int
+  comment         String?
   // Resposta pública do produtor (uma por avaliação, editável/removível).
   producerReply   String?
   producerReplyAt DateTime?
-  hiddenAt    DateTime?
-  hiddenById  String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  hiddenAt        DateTime?
+  hiddenById      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  product  Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  order    Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  hiddenBy User?   @relation("ReviewModerator", fields: [hiddenById], references: [id], onDelete: SetNull)
-  reports  ReviewReport[]
+  product      Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order        Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  hiddenBy     User?               @relation("ReviewModerator", fields: [hiddenById], references: [id], onDelete: SetNull)
+  reports      ReviewReport[]
   helpfulVotes ReviewHelpfulVote[]
 
   @@index([productId, hiddenAt, createdAt])
@@ -970,4 +1064,478 @@ model VisitorEvent {
   @@index([createdAt])
   @@index([type, createdAt])
   @@index([productSlug, createdAt])
+}
+
+// Multi-tenant: a organização é o tenant do SaaS. Planos/assinaturas
+// (fase seguinte) penduram aqui, não no usuário. Produtos e vendas
+// carregam organizationId e o isolamento é aplicado no backend
+// (membership + escopo), nunca só escondendo no frontend.
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy            User?                    @relation("OrganizationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  memberships          Membership[]
+  invitations          OrganizationInvitation[]
+  products             Product[]
+  sales                Sale[]
+  orderItems           OrderItem[]
+  subscription         Subscription?
+  subscriptionInvoices SubscriptionInvoice[]
+  keyUnits             KeyUnit[]
+  auditLogs            AuditLog[]
+  apiKeys              ApiKey[]
+  webhookEndpoints     WebhookEndpoint[]
+  webhookDeliveries    WebhookDelivery[]
+
+  @@index([createdById])
+}
+
+model Membership {
+  id             String           @id @default(cuid())
+  organizationId String
+  userId         String
+  role           OrganizationRole @default(MEMBER)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@index([organizationId, role])
+}
+
+// Convite por e-mail: o token cru só vai no e-mail; no banco fica o
+// hash SHA-256 (mesmo padrão dos tokens de conta). Aceitar exige
+// login com o mesmo e-mail convidado.
+model OrganizationInvitation {
+  id             String                       @id @default(cuid())
+  organizationId String
+  email          String
+  role           OrganizationRole             @default(MEMBER)
+  status         OrganizationInvitationStatus @default(PENDING)
+  tokenHash      String                       @unique
+  invitedById    String?
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime                     @default(now())
+  updatedAt      DateTime                     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User?        @relation("OrganizationInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status])
+  @@index([email, status])
+}
+
+// ------------------------------------------------------------------
+// SaaS: planos e assinaturas (Fase 1). O plano assina na organização
+// (tenant), nunca no usuário. Valores/limites são dados editáveis
+// pelo admin (tabela Plan), não constantes espalhadas no código.
+// Fatura nasce PENDING e só vira PAID por confirmação no backend
+// (webhook do gateway na Fase 2, confirmação manual do admin ou
+// provider mock fora de produção) — nunca por resposta do frontend.
+// ------------------------------------------------------------------
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum SubscriptionInvoiceStatus {
+  PENDING
+  PAID
+  FAILED
+  VOID
+}
+
+enum SubscriptionInvoiceKind {
+  INITIAL
+  RENEWAL
+  PRORATION
+}
+
+model Plan {
+  id                String   @id @default(cuid())
+  name              String
+  slug              String   @unique
+  description       String?
+  priceMonthlyCents Int      @default(0)
+  // null = sem cobrança anual configurada (front não mostra toggle).
+  priceYearlyCents  Int?
+  currency          String   @default("BRL")
+  // Limites: null = ilimitado.
+  maxProducts       Int?
+  maxAffiliates     Int?
+  maxSalesPerMonth  Int?
+  reportsAccess     Boolean  @default(true)
+  advancedReports   Boolean  @default(false)
+  // Override da taxa da plataforma por plano (null = padrão do
+  // ambiente, ver common/platform-fee.ts). Percentual com 1 casa
+  // (ex.: 3.9) + fixo em centavos.
+  feePixPercent     Float?
+  feePixFixedCents  Int?
+  feeCardPercent    Float?
+  feeCardFixedCents Int?
+  trialDays         Int      @default(0)
+  isFree            Boolean  @default(false)
+  active            Boolean  @default(true)
+  isPublic          Boolean  @default(true)
+  sortOrder         Int      @default(0)
+  // Mapeamento no gateway recorrente (Pagar.me): um plan_id por
+  // intervalo. Preenchido na primeira assinatura ou pelo admin via
+  // PAGARME_PLAN_MAP; null = ainda não sincronizado.
+  providerPlanMonthlyId String?
+  providerPlanYearlyId  String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  subscriptions        Subscription[]
+  pendingSubscriptions Subscription[]        @relation("SubscriptionPendingPlan")
+  invoices             SubscriptionInvoice[]
+
+  @@index([active, isPublic, sortOrder])
+}
+
+model Subscription {
+  id                     String             @id @default(cuid())
+  organizationId         String             @unique
+  planId                 String
+  // Downgrade agendado: vale a partir do fim do ciclo atual.
+  pendingPlanId          String?
+  billingInterval        BillingInterval    @default(MONTHLY)
+  status                 SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart     DateTime           @default(now())
+  currentPeriodEnd       DateTime
+  trialEndsAt            DateTime?
+  // Trial é uma vez por organização: preenchido quando já usou.
+  trialUsedAt            DateTime?
+  cancelAtPeriodEnd      Boolean            @default(false)
+  canceledAt             DateTime?
+  // Fim da carência (dunning) quando PAST_DUE; depois disso a
+  // organização cai para os limites do plano gratuito (EXPIRED).
+  graceEndsAt            DateTime?
+  provider               String?
+  providerCustomerId     String?
+  providerSubscriptionId String?
+  providerStatus         String?
+  paymentMethod          String?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         Plan                  @relation(fields: [planId], references: [id], onDelete: Restrict)
+  pendingPlan  Plan?                 @relation("SubscriptionPendingPlan", fields: [pendingPlanId], references: [id], onDelete: SetNull)
+  invoices     SubscriptionInvoice[]
+
+  @@index([status, currentPeriodEnd])
+  @@index([status, trialEndsAt])
+  @@index([status, graceEndsAt])
+}
+
+model SubscriptionInvoice {
+  id                String                    @id @default(cuid())
+  subscriptionId    String
+  organizationId    String
+  planId            String
+  kind              SubscriptionInvoiceKind   @default(RENEWAL)
+  status            SubscriptionInvoiceStatus @default(PENDING)
+  amountCents       Int
+  currency          String                    @default("BRL")
+  description       String?
+  periodStart       DateTime?
+  periodEnd         DateTime?
+  dueAt             DateTime                  @default(now())
+  paidAt            DateTime?
+  failedAt          DateTime?
+  attemptCount      Int                       @default(0)
+  // Idempotência da geração (job de renovação não duplica fatura).
+  dedupeKey         String?                   @unique
+  provider          String?
+  providerInvoiceId String?
+  providerPaymentId String?
+  providerStatus    String?
+  checkoutUrl       String?
+  metadata          Json?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         Plan         @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([subscriptionId, status])
+  @@index([status, dueAt])
+}
+
+
+// ---------------------------------------------------------------------------
+// Inventário e entrega de keys de jogos.
+//
+// A key em claro NUNCA fica no banco: keyCiphertext é AES-256-GCM com
+// KEY_ENCRYPTION_KEY (env) e keyHash é HMAC-SHA256 para dedupe sem
+// guardar o valor. keyLast4 é só o rabo mascarado para exibição.
+// Key entregue nunca volta ao estoque: reembolso/chargeback marca
+// REVOKED/CHARGEBACK e a unidade sai de circulação para sempre.
+// ---------------------------------------------------------------------------
+model KeyUnit {
+  id             String        @id @default(cuid())
+  productId      String
+  organizationId String
+  platform       GamePlatform
+  keyHash        String        @unique
+  keyCiphertext  String
+  keyLast4       String
+  status         KeyUnitStatus @default(AVAILABLE)
+  batchRef       String?
+  supplierRef    String?
+  reservedOrderId String?
+  reservedUntil  DateTime?
+  deliveredOrderId String?
+  deliveredAt    DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  product      Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  reservations KeyReservation[]
+  delivery     KeyDelivery?
+
+  @@index([productId, status])
+  @@index([organizationId, status])
+  @@index([status, reservedUntil])
+}
+
+model KeyReservation {
+  id         String               @id @default(cuid())
+  keyUnitId   String
+  orderId     String
+  orderItemId String?
+  status     KeyReservationStatus @default(ACTIVE)
+  expiresAt  DateTime
+  releasedAt DateTime?
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  keyUnit   KeyUnit    @relation(fields: [keyUnitId], references: [id], onDelete: Restrict)
+  order     Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, status])
+  @@index([orderItemId, status])
+
+  @@index([keyUnitId, status])
+  @@index([status, expiresAt])
+}
+
+model KeyDelivery {
+  id          String    @id @default(cuid())
+  orderId     String
+  orderItemId String?
+  saleId      String?
+  keyUnitId   String    @unique
+  productId   String
+  customerId  String
+  platform    GamePlatform
+  deliveredAt DateTime  @default(now())
+  revealedAt  DateTime?
+  revealCount Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  order     Order      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  sale      Sale?    @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  keyUnit  KeyUnit  @relation(fields: [keyUnitId], references: [id], onDelete: Restrict)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, deliveredAt])
+  @@index([productId, deliveredAt])
+  @@index([orderId])
+  @@index([orderItemId])
+}
+
+
+// ---------------------------------------------------------------------------
+// Pedido multi-item + order bump.
+//
+// Order continua sendo o cabeçalho financeiro (um pagamento, total =
+// soma dos itens). Cada OrderItem carrega produto/produtor/organização,
+// afiliado e cupom próprios, então carrinho multi-produtor é suportado:
+// Sale/Commission são por item e o split do gateway agrega por recebedor.
+// Order.productId/offerId/affiliateLinkId/couponId são legado do item
+// principal (primeiro item) para compatibilidade de leitura.
+// Taxa: percentual por item (plano da organização do item); parte fixa
+// uma única vez por pedido, alocada ao item de maior total.
+// ---------------------------------------------------------------------------
+
+model OrderItem {
+  id              String          @id @default(cuid())
+  orderId         String
+  productId       String
+  offerId         String?
+  producerId      String
+  organizationId  String
+  affiliateLinkId String?
+  couponId        String?
+  couponCode      String?
+  quantity        Int             @default(1)
+  unitPrice       Int
+  subtotal        Int
+  discount        Int             @default(0)
+  total           Int
+  isBump          Boolean         @default(false)
+  bumpForItemId   String?
+  status          OrderItemStatus @default(PENDING)
+  refundedAmount  Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product        Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  offer          Offer?           @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  affiliateLink  AffiliateLink?   @relation(fields: [affiliateLinkId], references: [id], onDelete: SetNull)
+  coupon         Coupon?          @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  bumpForItem    OrderItem?       @relation("OrderBumpItem", fields: [bumpForItemId], references: [id], onDelete: SetNull)
+  bumpItems      OrderItem[]      @relation("OrderBumpItem")
+  sale           Sale?
+  commission     Commission?
+  access         Access?
+  refunds        Refund[]
+  keyReservations KeyReservation[]
+  keyDeliveries  KeyDelivery[]
+
+  @@index([orderId])
+  @@index([productId, status, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([producerId, createdAt])
+}
+
+// Oferta de order bump configurada pelo produtor: ao comprar o produto
+// principal, o checkout oferece o produto bump com desconto. Ambos os
+// produtos precisam ser do mesmo produtor/organização (validado no
+// serviço) para o bump não virar vitrine de terceiro sem consentimento.
+model OrderBump {
+  id              String   @id @default(cuid())
+  productId       String   @unique
+  bumpProductId   String
+  discountPercent Int      @default(0)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  product     Product @relation("OrderBumpSource", fields: [productId], references: [id], onDelete: Cascade)
+  bumpProduct Product @relation("OrderBumpTarget", fields: [bumpProductId], references: [id], onDelete: Cascade)
+
+  @@index([bumpProductId])
+}
+
+// ---------------------------------------------------------------------------
+// Integrações da organização: API keys (leitura) e webhooks de saída.
+//
+// ApiKey: o valor em claro (tz_live_...) só aparece na criação. No
+// banco ficam o hash SHA-256 (a chave tem entropia alta, hash simples
+// basta e permite lookup indexado) e o prefixo para exibição mascarada.
+// scopes são códigos estáveis (read:organization, read:products,
+// read:sales); revogada/expirada nunca autentica.
+//
+// WebhookEndpoint: o segredo de assinatura precisa ser recuperável
+// para assinar cada entrega, então fica cifrado AES-256-GCM com
+// KEY_ENCRYPTION_KEY (mesmo padrão das keys de jogos, ver
+// common/game-key-crypto.ts) + hash para exibição/verificação sem
+// decifrar. O segredo em claro só aparece na criação/rotação.
+// WebhookDelivery é o log de cada tentativa de entrega, com retry
+// (backoff) até o teto de tentativas do serviço de entrega.
+// ---------------------------------------------------------------------------
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model ApiKey {
+  id             String    @id @default(cuid())
+  organizationId String
+  name           String
+  keyHash        String    @unique
+  prefix         String
+  scopes         String[]
+  createdById    String?
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation("ApiKeyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, revokedAt])
+  @@index([createdById])
+}
+
+model WebhookEndpoint {
+  id               String   @id @default(cuid())
+  organizationId   String
+  url              String
+  description      String?
+  secretCiphertext String
+  secretHash       String
+  secretPrefix     String
+  events           String[]
+  active           Boolean  @default(true)
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?             @relation("WebhookEndpointCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  deliveries   WebhookDelivery[]
+
+  @@index([organizationId, active])
+}
+
+model WebhookDelivery {
+  id             String                @id @default(cuid())
+  endpointId     String
+  // Denormalizado para consulta/isolamento por tenant sem join.
+  organizationId String
+  event          String
+  payload        Json
+  status         WebhookDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  responseStatus Int?
+  responseBody   String?
+  lastError      String?
+  nextAttemptAt  DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  endpoint     WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([endpointId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([status, nextAttemptAt])
 }

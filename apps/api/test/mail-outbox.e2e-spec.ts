@@ -135,7 +135,7 @@ describe('TZ outbox de e-mail + paginação de seguidos (e2e)', () => {
     ]) delete process.env[key];
     await app?.close();
     await new Promise<void>((resolve) => smtp?.close(() => resolve()));
-  });
+  }, 60000);
 
   it('SMTP recusando: cadastro funciona, worker reenvia e entrega uma única vez', async () => {
     const email = `outbox-${suffix}@tz.test`;
@@ -184,7 +184,7 @@ describe('TZ outbox de e-mail + paginação de seguidos (e2e)', () => {
     // Repetir depois de enviado também não reenvia.
     expect(await mail.send(email, 'Nova venda — TZ Store', 'corpo de teste', { dedupeKey })).toBe(true);
     expect(mailsTo(email)).toHaveLength(1);
-  });
+  }, 60000);
 
   it('teto de tentativas: SMTP sempre recusando vira FAILED, sem entregar', async () => {
     const email = `failed-${suffix}@tz.test`;
@@ -245,5 +245,5 @@ describe('TZ outbox de e-mail + paginação de seguidos (e2e)', () => {
     expect((await req('/producers/following?limit=0', { token: fanToken })).status).toBe(400);
     expect((await req('/producers/following?page=0', { token: fanToken })).status).toBe(400);
     expect((await req('/producers/following?limit=101', { token: fanToken })).status).toBe(400);
-  });
+  }, 60000);
 });

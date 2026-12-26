@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { UserRole } from '@prisma/client';
 import { Public } from '../../common/decorators/public.decorator';
@@ -16,6 +16,11 @@ export class ProductsController {
   @Public()
   @Get()
   list(@Req() req: any, @Query() query: ListProductsQueryDto) { return this.products.publicList(query, req.user?.id); }
+
+  // Antes de ':id': 'storefront' não pode cair na rota de produtor.
+  @Public()
+  @Get('storefront')
+  storefront() { return this.products.storefront(); }
 
   @Public()
   @Get('public/:slug')
@@ -48,10 +53,22 @@ export class ProductsController {
   async upload(@Param('id') id: string, @Req() req: any, @UploadedFile() file: Express.Multer.File) {
     if (!file) throw new Error('Arquivo obrigatório.');
     // Valida o dono ANTES de gravar: sem órfãos no storage.
-    await this.products.findMine(id, req.user.id, req.user.roles);
+    await this.products.findMineWritable(id, req.user.id, req.user.roles);
     const saved = await this.storage.save(file.buffer, file.originalname, file.mimetype);
     return this.products.addUploadedFile(id, req.user.id, req.user.roles, { storageKey: saved.key, fileName: saved.fileName, mimeType: saved.mimeType, size: saved.size });
   }
+
+  @Roles(UserRole.PRODUCER, UserRole.ADMIN)
+  @Get(':id/order-bump')
+  getOrderBump(@Param('id') id: string, @Req() req: any) { return this.products.getOrderBump(id, req.user.id, req.user.roles); }
+
+  @Roles(UserRole.PRODUCER, UserRole.ADMIN)
+  @Put(':id/order-bump')
+  setOrderBump(@Param('id') id: string, @Req() req: any, @Body() body: any) { return this.products.setOrderBump(id, req.user.id, req.user.roles, body ?? {}); }
+
+  @Roles(UserRole.PRODUCER, UserRole.ADMIN)
+  @Delete(':id/order-bump')
+  removeOrderBump(@Param('id') id: string, @Req() req: any) { return this.products.removeOrderBump(id, req.user.id, req.user.roles); }
 
   @Roles(UserRole.PRODUCER, UserRole.ADMIN)
   @Post(':id/archive')

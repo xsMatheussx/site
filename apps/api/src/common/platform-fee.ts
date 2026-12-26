@@ -152,3 +152,23 @@ export function platformFeeReversal(
     Math.round((platformFeeCents * refundCents) / totalCents),
   );
 }
+
+/**
+ * Split de UM item de pedido multi-item: percentual da taxa incide por
+ * item (plano da organização do item), mas a parte fixa é cobrada uma
+ * única vez por pedido — `includeFixed` só no item de maior total.
+ * Sem isso, carrinho com N itens pagaria N vezes o fixo.
+ */
+export function calculateItemSplit(
+  totalCents: number,
+  method: PaymentMethodKind,
+  commissionType?: string | null,
+  commissionValue?: number | null,
+  config: PlatformFeeConfig = platformFeeConfig(),
+  includeFixed = true,
+): SaleSplit {
+  const effective: PlatformFeeConfig = includeFixed
+    ? config
+    : { ...config, pixFixedCents: 0, cardFixedCents: 0, boletoFixedCents: 0 };
+  return calculateSaleSplit(totalCents, method, commissionType, commissionValue, effective);
+}

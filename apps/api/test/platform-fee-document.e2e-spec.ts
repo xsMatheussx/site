@@ -213,7 +213,7 @@ describe('taxa + documento no fluxo real (e2e)', () => {
     });
     expect([200, 201]).toContain(confirm.status);
 
-    const sale = await prisma.sale.findUnique({ where: { orderId: order.json.orderId } });
+    const sale = await prisma.sale.findFirst({ where: { orderId: order.json.orderId } });
     expect(sale).toMatchObject({ amount: 10000, platformFee: 689, producerNet: 9311 });
 
     const feeEntry = await prisma.financialEntry.findFirst({
@@ -263,7 +263,7 @@ describe('taxa + documento no fluxo real (e2e)', () => {
       method: 'POST', body: { checkoutToken: order.json.checkoutToken },
     });
     // Garantia vencida.
-    await prisma.sale.update({
+    await prisma.sale.updateMany({
       where: { orderId: order.json.orderId },
       data: { createdAt: new Date(Date.now() - 30 * 86400000) },
     });

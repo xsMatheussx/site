@@ -1,7 +1,12 @@
 import { DistributedRateLimitGuard } from '../src/common/guards/distributed-rate-limit.guard';
 
 // Rate limit testado isolado com Redis fake (sem depender de Redis real).
+// NODE_ENV=test desliga o guard na suíte e2e (ver guard); aqui ele é
+// exercitado como em desenvolvimento/produção.
 describe('TZ rate limit (guard)', () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  beforeAll(() => { process.env.NODE_ENV = 'development'; });
+  afterAll(() => { process.env.NODE_ENV = prevNodeEnv; });
   function ctx(path: string) {
     return {
       switchToHttp: () => ({

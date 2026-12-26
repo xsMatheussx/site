@@ -84,7 +84,7 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
   }
 
   async function backdateCommission(orderId: string) {
-    await prisma.commission.update({
+    await prisma.commission.updateMany({
       where: { orderId },
       data: { availableAt: new Date(Date.now() - 1000) },
     });
@@ -198,7 +198,7 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     const refund = await req(`/finance/payments/${payment!.id}/refund`, { method: 'POST', token: adminToken, body: { reason: 'teste' } });
     expect([200, 201]).toContain(refund.status);
 
-    const commission = await prisma.commission.findUnique({ where: { orderId: sale.orderId } });
+    const commission = await prisma.commission.findFirst({ where: { orderId: sale.orderId } });
     expect(commission?.status).toBe('CANCELED');
     expect(commission?.payoutRequestId).toBeNull();
     const adjusted = await prisma.payoutRequest.findUnique({ where: { id: payout.json.id } });
@@ -362,13 +362,13 @@ describe('TZ payout/settings/conta-segurança (e2e)', () => {
     // Pedido preservado, dados pessoais anonimizados.
     const order = await prisma.order.findUnique({
       where: { id: sale.orderId },
-      include: { customer: true, access: true },
+      include: { customer: true, accesses: true },
     });
     expect(order).toBeTruthy();
     expect(order!.total).toBe(10000);
     expect(order!.customer.email).not.toContain(sale.buyerEmail);
     expect(order!.customer.name).toBe('Conta excluída');
-    expect(order!.access?.status).toBe('REVOKED');
+    expect(order!.accesses[0]?.status).toBe('REVOKED');
     const user = await prisma.user.findFirst({ where: { email: { contains: 'deleted-' } }, orderBy: { createdAt: 'desc' } });
     expect(user?.status).toBe('DELETED');
   }, 90000);

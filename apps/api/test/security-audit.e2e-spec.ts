@@ -144,7 +144,7 @@ describe('TZ auditoria de segurança (e2e)', () => {
     });
     expect(afterRevoke.json.accessToken).toBeNull();
     expect((await req(`/delivery/access/${accessToken}`)).status).toBe(403);
-    const access = await prisma.access.findUnique({ where: { orderId } });
+    const access = await prisma.access.findFirst({ where: { orderId } });
     expect(access?.status).toBe('REVOKED');
 
     // Vendas do afiliado sem nome/e-mail do comprador.

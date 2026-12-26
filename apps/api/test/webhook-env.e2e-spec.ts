@@ -41,9 +41,16 @@ describe('validateEnv', () => {
       COOKIE_SECURE: 'true',
       PAYMENT_PROVIDER: 'pagarme',
       PAGARME_SECRET_KEY: 'sk_test_x',
+      PAGARME_WEBHOOK_SECRET: 'whsec_test_x',
       STORAGE_PROVIDER: 'r2',
+      REDIS_URL: 'redis://localhost:6379',
+      STORAGE_S3_ENDPOINT: 'https://conta.r2.cloudflarestorage.com',
+      STORAGE_S3_BUCKET: 'tz-store',
+      STORAGE_S3_ACCESS_KEY_ID: 'access-key-de-teste',
+      STORAGE_S3_SECRET_ACCESS_KEY: 'secret-key-de-teste',
       SMTP_HOST: 'smtp.exemplo.com',
       ADMIN_2FA_REQUIRED: 'true',
+      KEY_ENCRYPTION_KEY: 'chave-de-teste-com-mais-de-32-caracteres',
     });
     expect(problems).toEqual([]);
   });

@@ -1,8 +1,11 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { connect, Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { JobsService } from '../jobs/jobs.service';
+
+export const MAIL_OUTBOX_JOB = 'mail.process-outbox';
 
 export type MailSendOptions = {
   /**
@@ -27,7 +30,8 @@ export type MailSendOptions = {
  * Sem SMTP_HOST (dev), a linha fica PENDING e nada é enviado — o
  * fluxo de negócio nunca quebra por causa de e-mail.
  *
- * Worker: MAIL_OUTBOX_WORKER_ENABLED (default ligado),
+ * Worker: job repetível na fila Redis (bucket dedupado entre
+ * instâncias). MAIL_OUTBOX_WORKER_ENABLED (default ligado),
  * MAIL_OUTBOX_INTERVAL_MS (30000), MAIL_OUTBOX_BATCH (20),
  * MAIL_OUTBOX_BASE_DELAY_MS (60000), MAIL_OUTBOX_MAX_DELAY_MS
  * (3600000), MAIL_OUTBOX_MAX_ATTEMPTS (8).
@@ -35,14 +39,14 @@ export type MailSendOptions = {
  * AUTH LOGIN, MAIL/RCPT/DATA.
  */
 @Injectable()
-export class MailService implements OnModuleInit, OnModuleDestroy {
+export class MailService implements OnModuleInit {
   private readonly logger = new Logger(MailService.name);
-  private timer: NodeJS.Timeout | null = null;
   private processing = false;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly jobs?: JobsService,
   ) {}
 
   get configured() {
@@ -50,20 +54,18 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit() {
+    if (!this.jobs) {
+      this.logger.error(
+        'JobsService indisponível (JobsModule fora do AppModule?); worker da outbox desligado.',
+      );
+      return;
+    }
+    this.jobs.registerHandler(MAIL_OUTBOX_JOB, async () => {
+      await this.processDue();
+    });
     if (process.env.MAIL_OUTBOX_WORKER_ENABLED === 'false') return;
     const interval = this.envInt('MAIL_OUTBOX_INTERVAL_MS', 30000);
-    this.timer = setInterval(() => {
-      void this.processDue().catch((err) =>
-        this.logger.error(`Worker da outbox falhou: ${(err as Error).message}`),
-      );
-    }, interval);
-    // Não segura o processo vivo (testes/CLI encerram normalmente).
-    this.timer.unref?.();
-  }
-
-  onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.jobs.scheduleRepeatable(MAIL_OUTBOX_JOB, interval);
   }
 
   /**
@@ -86,18 +88,32 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
             select: { id: true, status: true },
           });
     } catch (err) {
-      // Banco indisponível: tenta enviar direto para não perder o
-      // e-mail (ex.: verificação de conta). Sem linha, sem retry.
-      this.logger.error(`Outbox indisponível para ${to}: ${(err as Error).message}`);
-      if (!this.configured) return false;
-      try {
-        await this.deliver(to, subject, text);
-        return true;
-      } catch (sendErr) {
-        this.logger.error(`Falha ao enviar e-mail para ${to}: ${(sendErr as Error).message}`);
-        return false;
+      // Corrida no dedupeKey: outra chamada criou a linha primeiro
+      // (P2002 no upsert concorrente). Reaproveita a linha existente
+      // em vez de enviar direto e duplicar o e-mail.
+      if (options.dedupeKey && (err as { code?: string })?.code === 'P2002') {
+        row = await this.prisma.emailOutbox
+          .findUnique({
+            where: { dedupeKey: options.dedupeKey },
+            select: { id: true, status: true },
+          })
+          .catch(() => null);
+      }
+      if (!row) {
+        // Banco indisponível: tenta enviar direto para não perder o
+        // e-mail (ex.: verificação de conta). Sem linha, sem retry.
+        this.logger.error(`Outbox indisponível para ${to}: ${(err as Error).message}`);
+        if (!this.configured) return false;
+        try {
+          await this.deliver(to, subject, text);
+          return true;
+        } catch (sendErr) {
+          this.logger.error(`Falha ao enviar e-mail para ${to}: ${(sendErr as Error).message}`);
+          return false;
+        }
       }
     }
+    if (!row) return false;
     if (row.status === 'SENT') return true;
     if (!this.configured) {
       this.logger.warn(`SMTP não configurado; e-mail para ${to} ficou na outbox: ${subject}`);

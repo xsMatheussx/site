@@ -5,12 +5,34 @@ import * as cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import { validateEnv } from './config/env.validation';
+import { envFeatureFlags, validateEnv } from './config/env.validation';
+import {
+  JsonLogger,
+  appVersion,
+  captureError,
+  logJson,
+  resolveRequestId,
+} from './config/observability';
 
 async function bootstrap() {
   validateEnv();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+    // Logs do Nest em JSON estruturado (mesmo formato do request log).
+    logger: new JsonLogger(),
+  });
   app.setGlobalPrefix('api/v1');
+  // Request-id antes de qualquer rota/guard: propaga x-request-id
+  // válido do cliente ou gera um novo, devolve no header da resposta
+  // e deixa em req.requestId para log/filtro de erro correlacionarem.
+  // Sobrescreve o header para o interceptor de log reusar o mesmo id.
+  app.use((req: any, res: any, next: () => void) => {
+    const requestId = resolveRequestId(req.headers?.['x-request-id']);
+    req.requestId = requestId;
+    if (req.headers) req.headers['x-request-id'] = requestId;
+    res.setHeader?.('x-request-id', requestId);
+    next();
+  });
   // Atrás de proxy reverso (Caddy/Nginx), TRUST_PROXY=1 faz req.ip
   // refletir o visitante real; sem isso o rate limit agruparia todos
   // no IP do proxy. Não ligar sem proxy: x-forwarded-for é falsificável.
@@ -44,6 +66,27 @@ async function bootstrap() {
   }));
   app.useGlobalFilters(new HttpExceptionFilter());
   app.enableShutdownHooks();
-  await app.listen(Number(process.env.API_PORT ?? 3001));
+  const port = Number(process.env.API_PORT ?? 3001);
+  await app.listen(port);
+  // Log de subida sem segredos: só ambiente, versão e flags booleanas.
+  logJson('info', 'api_started', {
+    service: 'tz-api',
+    version: appVersion(),
+    environment: process.env.NODE_ENV ?? 'development',
+    port,
+    features: envFeatureFlags(),
+  });
 }
-bootstrap();
+
+// Erro fora de requisição: loga estruturado + hook opcional de error
+// tracking (SENTRY_DSN; sem DSN é no-op). Não derruba o processo.
+process.on('unhandledRejection', (reason) => {
+  logJson('error', 'unhandled_rejection', { error: reason });
+  captureError(reason, { event: 'unhandled_rejection' });
+});
+
+bootstrap().catch((error) => {
+  logJson('error', 'api_boot_failed', { error });
+  captureError(error, { event: 'api_boot_failed' });
+  process.exitCode = 1;
+});

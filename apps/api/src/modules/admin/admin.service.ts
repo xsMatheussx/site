@@ -199,9 +199,29 @@ export class AdminService {
         offer: { select: { id: true, name: true, price: true } },
         // Nunca expor rawResponse do gateway.
         payment: { select: { id: true, status: true, method: true, provider: true, amount: true, paidAt: true } },
-        sale: { select: { id: true, producerId: true, affiliateId: true, amount: true, platformFee: true, producerNet: true, createdAt: true } },
+        items: {
+          select: {
+            id: true, productId: true, producerId: true, organizationId: true,
+            quantity: true, unitPrice: true, subtotal: true, discount: true,
+            total: true, isBump: true, status: true, refundedAmount: true,
+            product: { select: { id: true, name: true, slug: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        },
+        sales: { select: { id: true, orderItemId: true, producerId: true, affiliateId: true, amount: true, platformFee: true, producerNet: true, createdAt: true } },
       },
       orderBy: { createdAt: 'desc' },
+    }, query);
+  }
+
+  async orderBumps(r: UserRole[], query: ListQueryDto) {
+    this.ok(r);
+    return paginate(this.prisma.orderBump as never, {
+      include: {
+        product: { select: { id: true, name: true, slug: true, producerId: true, organizationId: true } },
+        bumpProduct: { select: { id: true, name: true, slug: true, status: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
     }, query);
   }
 
@@ -229,7 +249,7 @@ export class AdminService {
     this.ok(r);
     return paginate(this.prisma.refund as never, {
       select: {
-        id: true, paymentId: true, amount: true, status: true, reason: true, createdAt: true,
+        id: true, paymentId: true, orderItemId: true, amount: true, status: true, reason: true, createdAt: true,
         payment: { select: { id: true, status: true, method: true, order: { select: { id: true, status: true, total: true } } } },
       },
       orderBy: { createdAt: 'desc' },
@@ -263,9 +283,20 @@ export class AdminService {
   }
 
   /** Força a liberação de comissões vencidas (o job também roda sozinho). */
-  async releaseCommissions(r: UserRole[]) {
+  async releaseCommissions(r: UserRole[], adminUserId?: string) {
     this.ok(r);
-    return this.affiliates.releaseDueCommissions();
+    const result = await this.affiliates.releaseDueCommissions();
+    if (adminUserId) {
+      await this.prisma.auditLog.create({
+        data: {
+          userId: adminUserId,
+          action: 'admin.commissions_released',
+          entity: 'Commission',
+          metadata: { released: result.released, guaranteeDays: result.guaranteeDays },
+        },
+      });
+    }
+    return result;
   }
 
   async payouts(r: UserRole[], query: ListQueryDto) {

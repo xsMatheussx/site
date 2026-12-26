@@ -13,13 +13,14 @@ export class AdminController {
   @Roles(UserRole.ADMIN) @Get('products') products(@Req() r: any, @Query() query: ListQueryDto) { return this.s.products(r.user.roles, query); }
   @Roles(UserRole.ADMIN) @Get('users') users(@Req() r: any, @Query() query: ListQueryDto) { return this.s.users(r.user.roles, query); }
   @Roles(UserRole.ADMIN) @Get('orders') orders(@Req() r: any, @Query() query: ListQueryDto) { return this.s.orders(r.user.roles, query); }
+  @Roles(UserRole.ADMIN) @Get('order-bumps') orderBumps(@Req() r: any, @Query() query: ListQueryDto) { return this.s.orderBumps(r.user.roles, query); }
   @Roles(UserRole.ADMIN) @Get('payments') payments(@Req() r: any, @Query() query: ListQueryDto) { return this.s.payments(r.user.roles, query); }
   @Roles(UserRole.ADMIN) @Get('refunds') refunds(@Req() r: any, @Query() query: ListQueryDto) { return this.s.refunds(r.user.roles, query); }
   @Roles(UserRole.ADMIN) @Get('webhooks') webhooks(@Req() r: any, @Query() query: ListQueryDto) { return this.s.webhooks(r.user.roles, query); }
   @Roles(UserRole.ADMIN) @Get('logs') logs(@Req() r: any, @Query() query: ListQueryDto) { return this.s.logs(r.user.roles, query); }
   @Roles(UserRole.ADMIN) @Get('settings') settings(@Req() r: any) { return this.s.getSettings(r.user.roles); }
   @Roles(UserRole.ADMIN) @Put('settings') updateSettings(@Req() r: any, @Body() b: any) { return this.s.updateSettings(r.user.id, r.user.roles, b ?? {}); }
-  @Roles(UserRole.ADMIN) @HttpCode(HttpStatus.OK) @Post('commissions/release-due') releaseCommissions(@Req() r: any) { return this.s.releaseCommissions(r.user.roles); }
+  @Roles(UserRole.ADMIN) @HttpCode(HttpStatus.OK) @Post('commissions/release-due') releaseCommissions(@Req() r: any) { return this.s.releaseCommissions(r.user.roles, r.user.id); }
   @Roles(UserRole.ADMIN) @Get('payouts') payouts(@Req() r: any, @Query() query: ListQueryDto) { return this.s.payouts(r.user.roles, query); }
   @Roles(UserRole.ADMIN) @HttpCode(HttpStatus.OK) @Post('payouts/:id/approve') approvePayout(@Req() r: any, @Param('id') id: string, @Body() b: any) { return this.s.reviewPayout(r.user.id, r.user.roles, id, 'approve', b?.note); }
   @Roles(UserRole.ADMIN) @HttpCode(HttpStatus.OK) @Post('payouts/:id/reject') rejectPayout(@Req() r: any, @Param('id') id: string, @Body() b: any) { return this.s.reviewPayout(r.user.id, r.user.roles, id, 'reject', b?.reason ?? b?.note); }

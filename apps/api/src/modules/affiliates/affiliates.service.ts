@@ -5,8 +5,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
@@ -16,41 +16,52 @@ import { commissionGuaranteeDays } from '../../common/commission';
 import { SettingsService } from '../settings/settings.service';
 import { NotificationsService, brl } from '../notifications/notifications.service';
 import { missingPayoutData, missingPayoutDataMessage } from '../../common/payout-data';
+import { OrganizationsService } from '../organizations/organizations.service';
+import { BillingService } from '../billing/billing.service';
+import { JobsService } from '../jobs/jobs.service';
+
+export const RELEASE_COMMISSIONS_JOB = 'affiliates.release-due-commissions';
 
 @Injectable()
-export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
+export class AffiliatesService implements OnModuleInit {
   private readonly logger = new Logger(AffiliatesService.name);
-  private releaseTimer?: NodeJS.Timeout;
 
   constructor(
     private prisma: PrismaService,
     private settings: SettingsService,
     private notifications: NotificationsService,
+    private organizations: OrganizationsService,
+    private billing: BillingService,
+    @Optional() private jobs?: JobsService,
   ) {}
 
   /**
-   * Job de liberação de comissões: roda na subida e depois em intervalo
-   * (COMMISSION_RELEASE_INTERVAL_MS, padrão 1h; 0 desliga o timer).
-   * A liberação também acontece sob demanda ao consultar saldo/comissões,
-   * então o timer é só para manter o estado fresco sem tráfego.
+   * Job de liberação de comissões na fila Redis: roda na subida e
+   * depois em intervalo (COMMISSION_RELEASE_INTERVAL_MS, padrão 1h;
+   * 0 desliga a repetição, mantendo só a rodada da subida). O bucket
+   * dedupado garante uma rodada por intervalo entre instâncias.
+   * A liberação também acontece sob demanda ao consultar
+   * saldo/comissões, então o job é só para manter o estado fresco
+   * sem tráfego.
    */
   onModuleInit() {
-    const interval = Number(process.env.COMMISSION_RELEASE_INTERVAL_MS ?? 3600000);
-    void this.releaseDueCommissions().catch((err) =>
-      this.logger.warn(`Liberação inicial de comissões falhou: ${(err as Error).message}`),
-    );
-    if (Number.isFinite(interval) && interval > 0) {
-      this.releaseTimer = setInterval(() => {
-        void this.releaseDueCommissions().catch((err) =>
-          this.logger.warn(`Liberação de comissões falhou: ${(err as Error).message}`),
-        );
-      }, interval);
-      this.releaseTimer.unref?.();
+    if (!this.jobs) {
+      this.logger.error(
+        'JobsService indisponível (JobsModule fora do AppModule?); liberação periódica de comissões desligada.',
+      );
+      return;
     }
-  }
-
-  onModuleDestroy() {
-    if (this.releaseTimer) clearInterval(this.releaseTimer);
+    this.jobs.registerHandler(RELEASE_COMMISSIONS_JOB, async () => {
+      await this.releaseDueCommissions();
+    });
+    const interval = Number(process.env.COMMISSION_RELEASE_INTERVAL_MS ?? 3600000);
+    if (Number.isFinite(interval) && interval > 0) {
+      this.jobs.scheduleRepeatable(RELEASE_COMMISSIONS_JOB, interval, {
+        runImmediately: true,
+      });
+    } else {
+      void this.jobs.enqueue(RELEASE_COMMISSIONS_JOB);
+    }
   }
 
   /**
@@ -356,12 +367,7 @@ export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('Produto não encontrado.');
     }
 
-    if (
-      product.producerId !== userId &&
-      !roles.includes(UserRole.ADMIN)
-    ) {
-      throw new ForbiddenException();
-    }
+    await this.organizations.assertProductAccess(product, userId, roles, true);
 
     if (
       !['PERCENTAGE', 'FIXED'].includes(commissionType) ||
@@ -414,7 +420,7 @@ export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
 
     const p = await this.prisma.affiliateProgram.findUnique({
       where: { id: programId },
-      include: { product: { select: { status: true, producerId: true } } },
+      include: { product: { select: { status: true, producerId: true, organizationId: true } } },
     });
 
     if (!p || !p.enabled || !p.active || p.product.status !== 'PUBLISHED') {
@@ -422,6 +428,16 @@ export class AffiliatesService implements OnModuleInit, OnModuleDestroy {
     }
     if (p.product.producerId === userId) {
       throw new ForbiddenException('Você não pode se afiliar ao próprio produto.');
+    }
+    // Aprovação automática consome vaga de afiliado do plano da loja.
+    if (p.approvalMode === 'AUTO') {
+      const already = await this.prisma.affiliateApplication.findUnique({
+        where: { affiliateId_affiliateProgramId: { affiliateId: affiliate.id, affiliateProgramId: programId } },
+        select: { status: true },
+      });
+      if (already?.status !== 'APPROVED') {
+        await this.billing.assertCanAddAffiliate(p.product.organizationId);
+      }
     }
 
     const applicationData = {

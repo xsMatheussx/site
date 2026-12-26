@@ -67,7 +67,7 @@ describe('paginação das listagens (unitário)', () => {
       // Liberação de comissões vencidas: nenhuma devida neste cenário.
       commission: { findMany: async () => [] },
     };
-    const service = new AffiliatesService(prisma as never, {} as never, {} as never);
+    const service = new AffiliatesService(prisma as never, {} as never, {} as never, {} as never, { assertCanAddAffiliate: async () => undefined } as never);
     const result = await service.myCommissions('user-1', [UserRole.AFFILIATE], query({ page: 2, limit: 10 }));
     expect(result).toEqual({ data: [], meta: { page: 2, limit: 10, total: 0, pages: 1 } });
   });
@@ -86,7 +86,7 @@ describe('paginação das listagens (unitário)', () => {
             : commission.findMany(args),
       },
     };
-    const service = new AffiliatesService(prisma as never, {} as never, {} as never);
+    const service = new AffiliatesService(prisma as never, {} as never, {} as never, {} as never, { assertCanAddAffiliate: async () => undefined } as never);
     const result = await service.myCommissions('user-1', [UserRole.AFFILIATE], query({ page: 1, limit: 100 }));
     expect(result.data).toHaveLength(100);
     expect(result.meta.total).toBe(250);

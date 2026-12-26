@@ -97,8 +97,14 @@ describe('TZ métricas do admin (e2e)', () => {
       data: { email: `afil-metricas-${suffix}@tz.test`, name: 'Afiliado Métricas', passwordHash: 'hash-de-teste', roles: ['AFFILIATE'] },
     });
     const affiliate = await prisma.affiliate.create({ data: { userId: affiliateUser.id } });
+    const organization = await prisma.organization.create({
+      data: { name: 'Org Métricas', slug: `org-metricas-${suffix}`, createdById: producer.id },
+    });
+    await prisma.membership.create({
+      data: { organizationId: organization.id, userId: producer.id, role: 'OWNER' },
+    });
     const product = await prisma.product.create({
-      data: { producerId: producer.id, name: 'Produto Métricas', slug: `metricas-${suffix}`, type: 'FILE', status: 'PUBLISHED' },
+      data: { producerId: producer.id, organizationId: organization.id, name: 'Produto Métricas', slug: `metricas-${suffix}`, type: 'FILE', status: 'PUBLISHED' },
     });
     const program = await prisma.affiliateProgram.create({
       data: { productId: product.id, commissionType: 'PERCENTAGE', commissionValue: 30 },
@@ -120,7 +126,7 @@ describe('TZ métricas do admin (e2e)', () => {
       });
       await prisma.sale.create({
         data: {
-          orderId: order.id, productId: product.id, producerId: producer.id,
+          orderId: order.id, productId: product.id, producerId: producer.id, organizationId: organization.id,
           affiliateId: withAffiliate ? affiliate.id : null,
           affiliateLinkId: withAffiliate ? link.id : null,
           amount, createdAt,
@@ -167,13 +173,13 @@ describe('TZ métricas do admin (e2e)', () => {
 
       // Produtos: 2 novos no período, 1 antigo fora.
       await prisma.product.create({
-        data: { producerId: producer.id, name: 'Novo 1', slug: `metricas-novo1-${tag}`, type: 'FILE', createdAt: now },
+        data: { producerId: producer.id, organizationId: organization.id, name: 'Novo 1', slug: `metricas-novo1-${tag}`, type: 'FILE', createdAt: now },
       });
       await prisma.product.create({
-        data: { producerId: producer.id, name: 'Novo 2', slug: `metricas-novo2-${tag}`, type: 'FILE', createdAt: now },
+        data: { producerId: producer.id, organizationId: organization.id, name: 'Novo 2', slug: `metricas-novo2-${tag}`, type: 'FILE', createdAt: now },
       });
       await prisma.product.create({
-        data: { producerId: producer.id, name: 'Antigo', slug: `metricas-antigo-${tag}`, type: 'FILE', createdAt: old },
+        data: { producerId: producer.id, organizationId: organization.id, name: 'Antigo', slug: `metricas-antigo-${tag}`, type: 'FILE', createdAt: old },
       });
 
       // Usuários: 2 novos, 1 novo mas excluído (não conta), 1 antigo.

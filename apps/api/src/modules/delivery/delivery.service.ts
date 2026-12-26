@@ -31,68 +31,76 @@ export class DeliveryService {
     return randomBytes(32).toString('hex');
   }
 
-  async grant(orderId: string) {
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
-      include: {
-        customer: true,
-        product: true,
-      },
-    });
-
-    if (!order) {
-      throw new NotFoundException('Pedido não encontrado.');
-    }
-
+  /**
+   * Concede acesso de UM item pago (produto digital/curso/comunidade).
+   * Acesso é único por cliente+produto: quantidade > 1 não duplica.
+   * Idempotente e seguro: reconfirmar não rotaciona token nem reativa
+   * acesso revogado/expirado; só preenche hash se criado sem token.
+   */
+  async grantForItem(orderId: string, orderItemId: string, customerId: string, productId: string) {
     const token = this.generateToken();
     const accessTokenHash = this.hashToken(token);
-
-    let access = await this.prisma.access.findUnique({
-      where: { orderId },
-    });
-
+    let access = await this.prisma.access.findUnique({ where: { orderItemId } });
     if (!access) {
       access = await this.prisma.access.findUnique({
-        where: {
-          customerId_productId: {
-            customerId: order.customerId,
-            productId: order.productId,
-          },
-        },
+        where: { customerId_productId: { customerId, productId } },
       });
     }
-
     if (access) {
-      // Idempotente e seguro: reconfirmar pedido pago NÃO rotaciona o
-      // token do comprador nem reativa acesso revogado/expirado
-      // (reembolso, chargeback, exclusão de conta). Só preenche o
-      // hash quando o acesso foi criado sem token (ex.: webhook).
-      if (!this.isUsable(access)) {
-        return { access, accessToken: null as string | null };
-      }
+      if (!this.isUsable(access)) return { access, accessToken: null as string | null };
       if (access.accessTokenHash) {
+        if (!access.orderItemId) {
+          access = await this.prisma.access.update({
+            where: { id: access.id },
+            data: { orderId, orderItemId },
+          });
+        }
         return { access, accessToken: null as string | null };
       }
       access = await this.prisma.access.update({
         where: { id: access.id },
-        data: { orderId, accessTokenHash },
+        data: { orderId, orderItemId, accessTokenHash },
       });
     } else {
       access = await this.prisma.access.create({
-        data: {
-          orderId,
-          customerId: order.customerId,
-          productId: order.productId,
-          accessTokenHash,
-          status: 'ACTIVE',
-        },
+        data: { orderId, orderItemId, customerId, productId, accessTokenHash, status: 'ACTIVE' },
       });
     }
+    return { access, accessToken: token };
+  }
 
-    return {
-      access,
-      accessToken: token,
-    };
+  /** Legado: concede acesso de todos os itens do pedido, devolve o 1º. */
+  async grant(orderId: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!order) throw new NotFoundException('Pedido não encontrado.');
+    const items = order.items.length
+      ? order.items
+      : [{ id: null as string | null, productId: order.productId }];
+    let first: { access: any; accessToken: string | null } | null = null;
+    for (const item of items) {
+      const granted = item.id
+        ? await this.grantForItem(orderId, item.id, order.customerId, item.productId)
+        : await this.grantForItem(orderId, orderId, order.customerId, item.productId).catch(async () => {
+            // Pedido legado sem item: acesso direto cliente+produto.
+            const existing = await this.prisma.access.findUnique({
+              where: { customerId_productId: { customerId: order.customerId, productId: item.productId } },
+            });
+            if (existing) return { access: existing, accessToken: null as string | null };
+            const token = this.generateToken();
+            const access = await this.prisma.access.create({
+              data: {
+                orderId, customerId: order.customerId, productId: item.productId,
+                accessTokenHash: this.hashToken(token), status: 'ACTIVE',
+              },
+            });
+            return { access, accessToken: token as string | null };
+          });
+      if (!first) first = granted;
+    }
+    return first as { access: any; accessToken: string | null };
   }
 
   async mine(userId: string) {

@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { ReactNode } from "react";
 import homeStyles from "../Home.module.css";
 import NotificationBell from "./NotificationBell";
+import CartButton from "./CartButton";
+import { logoutSession } from "../../lib/api-session";
 
 type Area = "buyer" | "producer" | "affiliate" | "admin";
 
@@ -513,15 +515,16 @@ export function PublicHeader() {
       <div className="shell-container shell-nav">
         <Logo />
 
-        <nav className="public-nav">
-          <Link href="/marketplace">Marketplace</Link>
-          <Link href="/affiliate">Afiliados</Link>
-          <Link href="/producer">Vender</Link>
-          <Link href="/account">Biblioteca</Link>
-          <Link href="/account/favorites">Favoritos</Link>
+        <nav className="public-nav" aria-label="Navegação principal">
+          <Link href="/marketplace">Explorar</Link>
+          <Link href="/marketplace#categorias">Categorias</Link>
+          <Link href="/producer">Para produtores</Link>
+          <Link href="/affiliate">Para afiliados</Link>
+          <Link href="/plans">Planos</Link>
         </nav>
 
         <div className="shell-actions">
+          <CartButton />
           <Link href="/login" className="shell-btn shell-btn-secondary">
             Entrar
           </Link>
@@ -560,10 +563,9 @@ export function DashboardShell({
   const currentPath = usePathname();
   const router = useRouter();
 
-  function logout() {
-    localStorage.removeItem("tz_access_token");
+  async function logout() {
+    await logoutSession();
     localStorage.removeItem("tz_user_initial");
-    window.dispatchEvent(new Event("storage"));
     router.push("/login");
   }
 

@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./Account.module.css";
 import { apiErrorMessage } from "../../lib/api-error";
+import { getSessionSnapshot, logoutSession } from "../../lib/api-session";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL ||
@@ -16,7 +17,7 @@ function subscribeToken(callback: () => void) {
 }
 
 function getTokenSnapshot() {
-  return localStorage.getItem("tz_access_token") || "";
+  return getSessionSnapshot();
 }
 
 function getServerToken() {
@@ -46,6 +47,16 @@ type ProductFile = {
   fileName: string;
 };
 
+type KeyDelivery = {
+  id: string;
+  product?: { name?: string | null } | null;
+  platformLabel: string;
+  activationInstructions: string;
+  maskedKey: string;
+  keyStatus: string;
+  deliveredAt: string;
+};
+
 type Access = {
   id: string;
   status: string;
@@ -67,6 +78,10 @@ export default function AccountPage() {
 
   const router = useRouter();
   const [data, setData] = useState<Access[] | null>(null);
+  const [keyDeliveries, setKeyDeliveries] = useState<KeyDelivery[]>([]);
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [keyBusy, setKeyBusy] = useState("");
+  const [keyMessage, setKeyMessage] = useState("");
   const [fetchMessage, setMessage] = useState("");
   const message = token
     ? fetchMessage
@@ -98,6 +113,14 @@ export default function AccountPage() {
       .then((json) => {
         setData(Array.isArray(json) ? json : []);
       })
+      .then(() =>
+        fetch(`${API}/keys/library`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((response) => (response.ok ? response.json() : { data: [] }))
+          .then((json) => setKeyDeliveries(Array.isArray(json.data) ? json.data : []))
+          .catch(() => setKeyDeliveries([])),
+      )
       .catch((err) => {
         setMessage(
           err?.message ||
@@ -107,9 +130,43 @@ export default function AccountPage() {
       });
   }, [token]);
 
-  function logout() {
-    localStorage.removeItem("tz_access_token");
-    window.dispatchEvent(new Event("storage"));
+  async function revealKey(delivery: KeyDelivery) {
+    setKeyBusy(delivery.id);
+    setKeyMessage("");
+    try {
+      const response = await fetch(`${API}/keys/library/${delivery.id}/reveal`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: "{}",
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(apiErrorMessage(response.status, json, "Não foi possível revelar a key."));
+      }
+      setRevealed((current) => ({ ...current, [delivery.id]: json.key }));
+    } catch (err: any) {
+      setKeyMessage(err?.message || "Não foi possível revelar a key.");
+    } finally {
+      setKeyBusy("");
+    }
+  }
+
+  async function copyKey(delivery: KeyDelivery) {
+    const key = revealed[delivery.id];
+    if (!key) return;
+    try {
+      await navigator.clipboard.writeText(key);
+      setKeyMessage("Key copiada.");
+    } catch {
+      setKeyMessage("Não foi possível copiar automaticamente; selecione a key e copie manualmente.");
+    }
+  }
+
+  async function logout() {
+    await logoutSession();
     router.push("/login");
   }
 
@@ -155,6 +212,64 @@ export default function AccountPage() {
           Tudo o que você comprou em um único lugar.
         </p>
 
+        {keyDeliveries.length > 0 ? (
+          <section className={styles.grid} aria-label="Minhas keys de jogos">
+            {keyDeliveries.map((delivery) => {
+              // Várias keys do mesmo produto (quantidade > 1 no pedido)
+              // são entregas separadas: cada uma tem seu card e seu reveal.
+              const sameProduct = keyDeliveries.filter(
+                (other) =>
+                  (other.product?.name || "") === (delivery.product?.name || ""),
+              );
+              const positionInProduct = sameProduct.indexOf(delivery) + 1;
+              return (
+              <article className={styles.card} key={delivery.id}>
+                <span className={styles.eyebrow}>
+                  <span className={styles.eyebrowDot} />
+                  {delivery.platformLabel}
+                  {sameProduct.length > 1
+                    ? ` · Key ${positionInProduct} de ${sameProduct.length}`
+                    : ""}
+                </span>
+                <h2>{delivery.product?.name || "Jogo"}</h2>
+                <p>
+                  {delivery.keyStatus === "DELIVERED"
+                    ? "Key entregue. Ela fica mascarada até você revelar."
+                    : "Esta key não está mais ativa (pedido reembolsado ou contestado)."}
+                </p>
+                <p>
+                  <code>{revealed[delivery.id] || delivery.maskedKey}</code>
+                </p>
+                <p>{delivery.activationInstructions}</p>
+                {delivery.keyStatus === "DELIVERED" ? (
+                  <div className={styles.links}>
+                    {!revealed[delivery.id] ? (
+                      <button
+                        type="button"
+                        className={styles.button}
+                        disabled={keyBusy === delivery.id}
+                        onClick={() => revealKey(delivery)}
+                      >
+                        {keyBusy === delivery.id ? "Revelando…" : "Revelar key"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.button}
+                        onClick={() => copyKey(delivery)}
+                      >
+                        Copiar key
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+              </article>
+              );
+            })}
+          </section>
+        ) : null}
+        {keyMessage ? <p role="status">{keyMessage}</p> : null}
+
         {loading ? (
           <div className={styles.loading}>
             {[1, 2, 3].map((item) => (
@@ -197,7 +312,7 @@ export default function AccountPage() {
               Entrar
             </Link>
           </div>
-        ) : (data ?? []).length === 0 ? (
+        ) : (data ?? []).length === 0 && keyDeliveries.length === 0 ? (
           <div className={styles.empty}>
             <h2 className={styles.emptyTitle}>
               Sua biblioteca está vazia.

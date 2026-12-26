@@ -1,6 +1,7 @@
-﻿"use client";
+"use client";
 
 import { use, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
@@ -10,6 +11,8 @@ import FavoriteButton, { RatingStars } from "../../components/FavoriteButton";
 import ProductReviews from "../../components/ProductReviews";
 import { useStoredToken } from "../../components/useStoredToken";
 import { apiErrorMessage } from "../../../lib/api-error";
+import { ProductCard, StoreProduct } from "../../components/storefront";
+import { MAX_KEY_QUANTITY, addToCart, isKeyProduct } from "../../../lib/cart";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -29,7 +32,10 @@ type Product = {
   description?: string | null;
   category?: string | null;
   type?: string | null;
+  platform?: string | null;
+  keyAvailability?: { platformLabel?: string | null; inStock: boolean } | null;
   producer?: { id: string; name: string } | null;
+  coverUrl?: string | null;
 };
 
 type Quote = {
@@ -51,6 +57,8 @@ function typeLabel(type?: string | null) {
       return "Conteúdo digital";
     case "COMMUNITY":
       return "Comunidade";
+    case "GAME_KEY":
+      return "Key de jogo";
     default:
       return "Produto digital";
   }
@@ -79,6 +87,10 @@ function ProductContent({
   const [isFavorite, setIsFavorite] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [related, setRelated] = useState<StoreProduct[]>([]);
+  const [affiliate, setAffiliate] = useState<{ commissionType: string; commissionValue: number; approvalMode: string; rules?: string | null } | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [cartMessage, setCartMessage] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -117,6 +129,19 @@ function ProductContent({
     return () => {
       active = false;
     };
+  }, [slug]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API}/products/public/${encodeURIComponent(slug)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((result) => {
+        if (!active || !result) return;
+        if (Array.isArray(result.related)) setRelated(result.related);
+        if (result.affiliateProgram) setAffiliate(result.affiliateProgram);
+      })
+      .catch(() => {});
+    return () => { active = false; };
   }, [slug]);
 
   useEffect(() => {
@@ -240,6 +265,13 @@ function ProductContent({
               <span className={styles.metaSeparator}>•</span>
 
               <span>{typeLabel(product.type)}</span>
+
+              {product.keyAvailability?.platformLabel ? (
+                <>
+                  <span className={styles.metaSeparator}>•</span>
+                  <span>{product.keyAvailability.platformLabel}</span>
+                </>
+              ) : null}
             </div>
 
             <h1 className={styles.title}>{product.name}</h1>
@@ -256,6 +288,19 @@ function ProductContent({
             ) : null}
 
             <p className={styles.description}>{description}</p>
+
+            {product.coverUrl ? (
+              <figure className={styles.gallery}>
+                <Image
+                  src={product.coverUrl}
+                  alt={`Capa de ${product.name}`}
+                  fill
+                  sizes="(max-width: 820px) 100vw, 60vw"
+                  className={styles.galleryImg}
+                  priority
+                />
+              </figure>
+            ) : null}
 
             <div className={styles.divider} />
 
@@ -281,6 +326,32 @@ function ProductContent({
               <h2 className={styles.sectionTitle}>Avaliações de compradores</h2>
               <ProductReviews productId={product.id} />
             </section>
+
+            {affiliate ? (
+              <section className={styles.section}>
+                <h2 className={styles.sectionTitle}>Para afiliados</h2>
+                <p className={styles.description}>
+                  Comissão de{" "}
+                  {affiliate.commissionType === "PERCENT"
+                    ? `${affiliate.commissionValue}% por venda`
+                    : `${money(affiliate.commissionValue)} por venda`}
+                  {affiliate.approvalMode === "AUTO" ? ", aprovação automática." : ", com aprovação do produtor."}
+                  {affiliate.rules ? ` ${affiliate.rules}` : ""}
+                </p>
+                <Link href="/affiliate" className={styles.back}>Área do afiliado →</Link>
+              </section>
+            ) : null}
+
+            {related.length > 0 ? (
+              <section className={styles.section}>
+                <h2 className={styles.sectionTitle}>Relacionados</h2>
+                <div className={styles.relatedGrid}>
+                  {related.slice(0, 4).map((item) => (
+                    <ProductCard key={item.id} product={item} />
+                  ))}
+                </div>
+              </section>
+            ) : null}
 
             <section className={styles.section}>
               <div className={styles.trust}>
@@ -309,7 +380,11 @@ function ProductContent({
               </span>
 
               <span className={styles.buyStatus}>
-                Disponível
+                {product.type === "GAME_KEY"
+                  ? product.keyAvailability?.inStock
+                    ? "Em estoque"
+                    : "Sem estoque"
+                  : "Disponível"}
               </span>
             </div>
 
@@ -333,18 +408,92 @@ function ProductContent({
 
               <div className={styles.detail}>
                 <span>Entrega</span>
-                <strong>Digital</strong>
+                <strong>
+                  {product.type === "GAME_KEY"
+                    ? product.keyAvailability?.platformLabel || "Key digital"
+                    : "Digital"}
+                </strong>
               </div>
             </div>
 
-            <Link
-              className={styles.buyButton}
-              href={`/checkout?slug=${encodeURIComponent(
-                product.slug,
-              )}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`}
-            >
-              Comprar agora
-            </Link>
+            {product.type === "GAME_KEY" && !product.keyAvailability?.inStock ? (
+              <p className={styles.buyNote}>
+                Sem keys em estoque no momento. Volte em breve — a compra
+                reabre assim que houver reposição.
+              </p>
+            ) : (
+              <>
+                {isKeyProduct(product.type) ? (
+                  <div className={styles.quantityRow}>
+                    <span>Quantidade de keys</span>
+                    <span className={styles.quantityControl} aria-label="Quantidade de keys">
+                      <button
+                        type="button"
+                        onClick={() => setQuantity((value) => Math.max(1, value - 1))}
+                        disabled={quantity <= 1}
+                        aria-label="Diminuir quantidade"
+                      >
+                        −
+                      </button>
+                      <b>{quantity}</b>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQuantity((value) => Math.min(MAX_KEY_QUANTITY, value + 1))
+                        }
+                        disabled={quantity >= MAX_KEY_QUANTITY}
+                        aria-label="Aumentar quantidade"
+                      >
+                        +
+                      </button>
+                    </span>
+                  </div>
+                ) : (
+                  <p className={styles.buyNote}>
+                    Acesso digital: quantidade fixa em 1 por compra.
+                  </p>
+                )}
+
+                <Link
+                  className={styles.buyButton}
+                  href={`/checkout?slug=${encodeURIComponent(
+                    product.slug,
+                  )}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`}
+                >
+                  Comprar agora
+                </Link>
+
+                <button
+                  type="button"
+                  className={styles.cartButton}
+                  onClick={() => {
+                    addToCart({
+                      slug: product.slug,
+                      quantity: isKeyProduct(product.type) ? quantity : 1,
+                      affiliateCode: ref || undefined,
+                      name: product.name,
+                      coverUrl: product.coverUrl,
+                      type: product.type,
+                      platform: product.platform,
+                    });
+                    setCartMessage(
+                      isKeyProduct(product.type) && quantity > 1
+                        ? `${quantity} keys de ${product.name} no carrinho.`
+                        : `${product.name} está no carrinho.`,
+                    );
+                  }}
+                >
+                  Adicionar ao carrinho
+                </button>
+
+                {cartMessage ? (
+                  <p className={styles.buyNote} role="status">
+                    {cartMessage}{" "}
+                    <Link href="/checkout">Finalizar compra →</Link>
+                  </p>
+                ) : null}
+              </>
+            )}
 
             <p className={styles.buyNote}>
               Você será direcionado ao checkout da TZ Store.

@@ -6,7 +6,9 @@ import styles from "./Admin.module.css";
 import PaginationControls from "../components/PaginationControls";
 import AdminMetrics from "../components/AdminMetrics";
 import AdminAnalytics from "../components/AdminAnalytics";
+import PremiumDashboard from "../components/PremiumDashboard";
 import { apiErrorMessage } from "../../lib/api-error";
+import { getSessionSnapshot } from "../../lib/api-session";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL ||
@@ -18,7 +20,7 @@ function subscribeToken(callback: () => void) {
 }
 
 function getTokenSnapshot() {
-  return localStorage.getItem("tz_access_token") || "";
+  return getSessionSnapshot();
 }
 
 function getServerToken() {
@@ -153,6 +155,15 @@ export default function AdminPage() {
   const [ordersMeta, setOrdersMeta] = useState<PageMeta>(emptyMeta);
   const [usersPage, setUsersPage] = useState(1);
   const [usersMeta, setUsersMeta] = useState<PageMeta>(emptyMeta);
+  // Import de catálogo CSV (produtos nascem em rascunho).
+  const [importOrgs, setImportOrgs] = useState<{ id: string; name: string }[]>([]);
+  const [importOrgId, setImportOrgId] = useState("");
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importReport, setImportReport] = useState<{
+    imported: number; skipped: number; errors: number;
+    rows: { line: number; slug: string | null; status: string; errors: string[] }[];
+  } | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -317,6 +328,45 @@ export default function AdminPage() {
     }
   }
 
+  useEffect(() => {
+    if (!token) return;
+    fetch(`${API}/organizations?limit=100`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((json) => {
+        const orgs = unpack<{ id: string; name: string }>(json).data;
+        setImportOrgs(orgs);
+        setImportOrgId((current) => current || orgs[0]?.id || "");
+      })
+      .catch(() => {});
+  }, [token]);
+
+  async function importCatalog() {
+    if (!token || !importOrgId || !importFile || importing) return;
+    setImporting(true);
+    setImportReport(null);
+    try {
+      const form = new FormData();
+      form.append("organizationId", importOrgId);
+      form.append("file", importFile);
+      const response = await fetch(`${API}/admin/catalog/import`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(apiErrorMessage(response.status, json, "Não foi possível importar o catálogo."));
+      }
+      setImportReport(json);
+    } catch (err: any) {
+      setMessage(err?.message || "Erro ao importar o catálogo.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   const stats = data
     ? [
         ["users", data.users],
@@ -444,6 +494,70 @@ export default function AdminPage() {
 
             <AdminMetrics token={token} />
             <AdminAnalytics token={token} />
+            <PremiumDashboard kind="admin" />
+
+            <section className={styles.productsSection}>
+              <div className={styles.productsHeader}>
+                <div>
+                  <div className={styles.sectionKicker}>Catálogo</div>
+                  <h2 className={styles.sectionTitle}>Importar jogos (CSV)</h2>
+                </div>
+              </div>
+              <p style={{ margin: "0 0 14px", fontSize: 13, opacity: 0.8 }}>
+                Colunas: name, slug, platform (STEAM ou MICROSOFT_PC), category,
+                priceCents ou price, coverUrl, description. Produtos entram como
+                rascunho — publicar continua manual.
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }}>
+                <select
+                  value={importOrgId}
+                  onChange={(event) => setImportOrgId(event.target.value)}
+                  aria-label="Organização do catálogo"
+                  style={searchInputStyle}
+                >
+                  {importOrgs.length === 0 ? (
+                    <option value="">Nenhuma organização sua encontrada</option>
+                  ) : (
+                    importOrgs.map((org) => (
+                      <option key={org.id} value={org.id}>{org.name}</option>
+                    ))
+                  )}
+                </select>
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  aria-label="Arquivo CSV do catálogo"
+                  onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
+                  style={searchInputStyle}
+                />
+                <button
+                  type="button"
+                  className={styles.button}
+                  disabled={!importOrgId || !importFile || importing}
+                  onClick={() => void importCatalog()}
+                >
+                  {importing ? "Importando..." : "Importar"}
+                </button>
+              </div>
+              {importReport ? (
+                <div style={{ fontSize: 13 }}>
+                  <p style={{ margin: "0 0 8px" }}>
+                    Importados: {importReport.imported} · Ignorados: {importReport.skipped} · Erros: {importReport.errors}
+                  </p>
+                  {importReport.rows.filter((row) => row.status !== "imported").length > 0 ? (
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {importReport.rows
+                        .filter((row) => row.status !== "imported")
+                        .map((row) => (
+                          <li key={row.line}>
+                            Linha {row.line}{row.slug ? ` (${row.slug})` : ""}: {row.errors.join(" ")}
+                          </li>
+                        ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
 
             <section className={styles.productsSection}>
               <div className={styles.productsHeader}>

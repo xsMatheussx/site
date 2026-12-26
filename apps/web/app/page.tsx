@@ -1,411 +1,241 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import styles from "./Home.module.css";
+import { useEffect, useState } from "react";
+import { PublicHeader } from "./components/SiteShell";
+import {
+  Carousel, ProductCard, Reveal, Section, SkeletonCards, StoreProduct, brl,
+} from "./components/storefront";
+import styles from "./StorefrontHome.module.css";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
 
-type Product = {
-  id: string;
-  name: string;
-  slug: string;
-  description?: string | null;
-  shortDescription?: string | null;
-  category?: string | null;
-  type?: string | null;
+type Storefront = {
+  featured: StoreProduct[];
+  bestSellers: StoreProduct[];
+  newReleases: StoreProduct[];
+  recommended: StoreProduct[];
+  categories: Array<{ name: string; count: number }>;
+  affiliateOpportunities: Array<{
+    id: string; commissionType: string; commissionValue: number; approvalMode: string;
+    product: StoreProduct;
+  }>;
+  featuredProducers: Array<{
+    id: string; name: string; productsCount: number; salesCount: number;
+  }>;
 };
 
-const categories = ["Todos", "Cursos", "E-books", "Templates", "Arquivos", "Comunidades"];
-
-function Logo({ compact = false }: { compact?: boolean }) {
-  return (
-    <span className={compact ? styles.brandCompact : styles.brand}>
-      <span className={styles.logoMark} aria-hidden="true">
-        <span>T</span>
-        <span>Z</span>
-      </span>
-      <span className={styles.wordmark}>
-        <strong>TZ</strong>
-        <span>STORE</span>
-      </span>
-    </span>
-  );
-}
+const EMPTY: Storefront = {
+  featured: [], bestSellers: [], newReleases: [], recommended: [],
+  categories: [], affiliateOpportunities: [], featuredProducers: [],
+};
 
 export default function Home() {
-  function barColor(height: number) {
-    const min = 25;
-    const max = 95;
-
-    const t = Math.max(
-      0,
-      Math.min(1, (height - min) / (max - min)),
-    );
-
-    const stops = [
-      { p: 0.00, r: 127, g: 38,  b: 55  },
-      { p: 0.25, r: 157, g: 55,  b: 72  },
-      { p: 0.45, r: 194, g: 117, b: 55  },
-      { p: 0.55, r: 214, g: 166, b: 67  },
-      { p: 0.70, r: 142, g: 201, b: 91  },
-      { p: 1.00, r: 53,  g: 217, b: 121 },
-    ];
-
-    let left = stops[0];
-    let right = stops[stops.length - 1];
-
-    for (let i = 0; i < stops.length - 1; i++) {
-      if (t >= stops[i].p && t <= stops[i + 1].p) {
-        left = stops[i];
-        right = stops[i + 1];
-        break;
-      }
-    }
-
-    const range = right.p - left.p;
-    const localT = range === 0 ? 0 : (t - left.p) / range;
-
-    const r = Math.round(left.r + (right.r - left.r) * localT);
-    const g = Math.round(left.g + (right.g - left.g) * localT);
-    const b = Math.round(left.b + (right.b - left.b) * localT);
-
-    return `linear-gradient(
-      180deg,
-      rgb(${r}, ${g}, ${b}) 0%,
-      rgba(${r}, ${g}, ${b}, .12) 100%
-    )`;
-  }
-  const [products, setProducts] = useState<Product[]>([]);
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("Todos");
+  const [data, setData] = useState<Storefront | null>(null);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     let active = true;
-
-    fetch(`${API}/products`)
-      .then(async (response) => {
-        if (!response.ok) return [];
-        const data = await response.json();
-        if (Array.isArray(data?.data)) return data.data;
-        if (Array.isArray(data)) return data;
-        return [];
+    fetch(`${API}/products/storefront`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error("storefront");
+        return res.json();
       })
-      .then((data) => {
-        if (active) setProducts(data.slice(0, 12));
-      })
-      .catch(() => {
-        if (active) setProducts([]);
-      });
-
-    return () => {
-      active = false;
-    };
+      .then((json) => { if (active) setData({ ...EMPTY, ...json }); })
+      .catch(() => { if (active) { setData(EMPTY); setError(true); } });
+    return () => { active = false; };
   }, []);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-
-    return products
-      .filter((product) => {
-        const matchesSearch =
-          !q ||
-          product.name.toLowerCase().includes(q) ||
-          product.category?.toLowerCase().includes(q) ||
-          product.description?.toLowerCase().includes(q);
-
-        const matchesCategory =
-          category === "Todos" ||
-          product.category?.toLowerCase() === category.toLowerCase();
-
-        return matchesSearch && matchesCategory;
-      })
-      .slice(0, 6);
-  }, [products, search, category]);
+  const hero = data?.featured?.[0] || data?.newReleases?.[0] || null;
+  const loading = data === null;
 
   return (
     <div className={styles.page}>
-      <div className={styles.backgroundGlow} aria-hidden="true" />
-
-      <header className={styles.header}>
-        <div className={styles.headerInner}>
-          <Link href="/" aria-label="TZ Store — início">
-            <Logo />
-          </Link>
-
-          <nav className={styles.nav} aria-label="Navegação principal">
-            <Link href="/marketplace">Marketplace</Link>
-            <Link href="/producer">Vender</Link>
-            <Link href="/affiliate">Afiliados</Link>
-          </nav>
-
-          <div className={styles.actions}>
-            <Link href="/login" className={styles.login}>Entrar</Link>
-            <Link href="/register" className={styles.register}>Criar conta</Link>
-          </div>
-        </div>
-      </header>
-
+      <PublicHeader />
       <main>
         <section className={styles.hero}>
-          <div className={`${styles.container} ${styles.heroContainer}`}>
-            <div className={styles.heroCopy}>
-              <div className={styles.pill}>
-                <span className={styles.liveDot} />
-                A nova camada do comércio digital
-              </div>
-
-              <h1>
-                Crie.<br />
-                Venda.<br />
-                <span>Escala.</span>
+          <div className={styles.stars} aria-hidden="true" />
+          {hero?.coverUrl ? (
+            <Image
+              src={hero.coverUrl} alt="" fill priority sizes="100vw"
+              className={styles.heroArt}
+            />
+          ) : null}
+          <div className={styles.heroShade} aria-hidden="true" />
+          <div className={styles.heroInner}>
+            <Reveal>
+              <span className={styles.heroEyebrow}>TZ STORE · JOGOS E PRODUTOS DIGITAIS</span>
+              <h1 className={styles.heroTitle}>
+                Jogue mais.<br /><em>Pague menos.</em>
               </h1>
-
-              <p>
-                Uma plataforma feita para transformar produtos digitais em negócios de verdade
-                da primeira oferta até a próxima venda.
+              <p className={styles.heroSub}>
+                Keys e produtos digitais com entrega após a confirmação do pagamento,
+                checkout seguro e o Zed pra te ajudar a achar o próximo jogo.
               </p>
-
-              <div className={styles.heroButtons}>
-                <Link href="/marketplace" className={styles.primaryButton}>
-                  Explorar marketplace
-                  <span>↗</span>
+              <div className={styles.heroCtas}>
+                <Link href="/marketplace" className={styles.ctaPrimary}>Explorar produtos</Link>
+                <Link href="/register" className={styles.ctaGhost}>Criar conta</Link>
+              </div>
+              {hero ? (
+                <Link href={`/product/${encodeURIComponent(hero.slug)}`} className={styles.heroProduct}>
+                  <span>Em destaque</span>
+                  <strong>{hero.name}</strong>
+                  {typeof hero.offers?.[0]?.price === "number" ? (
+                    <b>{brl(hero.offers[0].price)}</b>
+                  ) : null}
                 </Link>
-                <Link href="/producer" className={styles.secondaryButton}>
-                  Começar a vender
-                </Link>
-              </div>
-
-              <div className={styles.trustLine}>
-                <span>Checkout integrado</span>
-                <i />
-                <span>Entrega digital</span>
-                <i />
-                <span>Área do produtor</span>
-              </div>
-            </div>
-
-            <div className={styles.heroVisual}>
-              <div className={`${styles.orbit} ${styles.orbitOne}`} />
-              <div className={`${styles.orbit} ${styles.orbitTwo}`} />
-              <div className={styles.heroCard}>
-                <div className={styles.cardHeader}>
-                  <div>
-                    <span>LIVE MARKET</span>
-                    <strong>Seu negócio, em movimento.</strong>
-                  </div>
-                  <span className={styles.cardBadge}>
-  <span className={styles.logoMark} aria-hidden="true">
-    <span>T</span>
-    <span>Z</span>
-  </span>
-</span>
-                </div>
-
-                <div className={styles.graphWrap}>
-                  <div className={styles.graphTop}>
-                    <span>Vendas</span>
-                    <strong>+38,6%</strong>
-                  </div>
-                  <div className={styles.graph} aria-hidden="true">
-                    <span className={styles.bar} style={{ height: "26%", background: barColor(26), transition: "background .8s ease" }} />
-                    <span className={styles.bar} style={{ height: "42%", background: barColor(42), transition: "background .8s ease" }} />
-                    <span className={styles.bar} style={{ height: "37%", background: barColor(37), transition: "background .8s ease" }} />
-                    <span className={styles.bar} style={{ height: "61%", background: barColor(61), transition: "background .8s ease" }} />
-                    <span className={styles.bar} style={{ height: "56%", background: barColor(56), transition: "background .8s ease" }} />
-                    <span className={styles.bar} style={{ height: "76%", background: barColor(76), transition: "background .8s ease" }} />
-                    <span className={styles.bar} style={{ height: "69%", background: barColor(69), transition: "background .8s ease" }} />
-                    <span className={styles.bar} style={{ height: "92%", background: barColor(92), transition: "background .8s ease" }} />
-                  </div>
-                </div>
-
-                <div className={styles.metricGrid}>
-                  <div>
-                    <span>Pedidos</span>
-                    <strong>1.248</strong>
-                  </div>
-                  <div>
-                    <span>Conversão</span>
-                    <strong>12,8%</strong>
-                  </div>
-                  <div>
-                    <span>Afiliados</span>
-                    <strong>284</strong>
-                  </div>
-                </div>
-              </div>
-
-              <div className={styles.floatingCard}>
-                <span>PRODUTO</span>
-                <strong>Seu próximo best-seller</strong>
-                <small>Venda + entrega + acesso em um só fluxo.</small>
-              </div>
+              ) : null}
+            </Reveal>
+            <div className={styles.heroZed} aria-hidden="true">
+              <Image src="/zed-wave.png" alt="" width={300} height={345} priority />
             </div>
           </div>
         </section>
 
-        <section className={styles.searchSection}>
-          <div className={styles.container}>
-            <div className={styles.sectionIntro}>
-              <div>
-                <span>DESCUBRA</span>
-                <h2>O que você vai vender hoje?</h2>
-              </div>
-              <Link href="/marketplace" className={styles.inlineLink}>Ver tudo ↗</Link>
-            </div>
-
-            <div className={styles.searchBox}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="10.5" cy="10.5" r="6.5" />
-                <path d="m16 16 5 5" />
-              </svg>
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar produtos, cursos, arquivos..."
-                aria-label="Buscar produtos"
-              />
-              <kbd>⌘ K</kbd>
-            </div>
-
-            <div className={styles.categories} role="tablist" aria-label="Categorias">
-              {categories.map((item) => {
-                const active = category === item;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    className={active ? styles.categoryActive : ""}
-                    onClick={() => setCategory(item)}
-                  >
-                    {item}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section className={styles.products}>
-          <div className={styles.container}>
-            <div className={styles.sectionIntro}>
-              <div>
-                <span>{search ? "RESULTADOS" : "EM DESTAQUE"}</span>
-                <h2>{search ? "Encontramos isto para você." : "Produtos que chamam atenção."}</h2>
-              </div>
-              <span className={styles.productCount}>{filtered.length} itens</span>
-            </div>
-
-            {filtered.length > 0 ? (
-              <div className={styles.productGrid}>
-                {filtered.map((product, index) => (
-                  <Link
-                    key={product.id}
-                    href={`/product/${encodeURIComponent(product.slug)}`}
-                    className={styles.product}
-                  >
-                    <div className={`${styles.cover} ${index % 3 === 0 ? styles.coverOne : index % 3 === 1 ? styles.coverTwo : styles.coverThree}`}>
-                      <span>{product.name.charAt(0).toUpperCase()}</span>
-                      <small>{product.category || product.type || "Produto digital"}</small>
-                    </div>
-                    <div className={styles.productBody}>
-                      <div>
-                        <strong>{product.name}</strong>
-                        <p>{product.shortDescription || product.description || "Produto digital para sua próxima compra."}</p>
-                      </div>
-                      <span>↗</span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <div className={styles.empty}>
-                <span className={styles.emptyIcon}>
-  <span className={styles.logoMark} aria-hidden="true">
-    <span>T</span>
-    <span>Z</span>
-  </span>
-</span>
-                <strong>Nenhum produto encontrado.</strong>
-                <p>Abra o marketplace para explorar todo o catálogo.</p>
-                <Link href="/marketplace" className={styles.primaryButton}>Abrir marketplace ↗</Link>
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className={styles.business}>
-          <div className={styles.container}>
-            <div className={styles.businessShell}>
-              <div className={styles.businessIntro}>
-                <span>PARA QUEM CRIA</span>
-                <h2>Uma conta.<br /><em>Várias formas</em> de crescer.</h2>
-                <p>Venda seus produtos, abra espaço para afiliados e mantenha tudo no mesmo ecossistema.</p>
-              </div>
-
-              <div className={styles.businessGrid}>
-                <Link href="/producer" className={styles.businessCard}>
-                  <div className={styles.businessNumber}>01</div>
-                  <span>PRODUTOR</span>
-                  <h3>Transforme criação em receita.</h3>
-                  <p>Produtos, ofertas, arquivos, pedidos e vendas em um único painel.</p>
-                  <b>Entrar na área do produtor ↗</b>
-                </Link>
-
-                <Link href="/affiliate" className={`${styles.businessCard} ${styles.businessCardAlt}`}>
-                  <div className={styles.businessNumber}>02</div>
-                  <span>AFILIADO</span>
-                  <h3>Promova o que já vende.</h3>
-                  <p>Encontre ofertas, compartilhe links e acompanhe suas comissões.</p>
-                  <b>Conhecer afiliados ↗</b>
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className={styles.stats}>
-          <div className={styles.container}>
-            <div className={styles.stat}><strong>01</strong><span>Marketplace</span><p>Descubra produtos digitais prontos para comprar.</p></div>
-            <div className={styles.stat}><strong>02</strong><span>Checkout</span><p>Uma jornada simples para converter melhor.</p></div>
-            <div className={styles.stat}><strong>03</strong><span>Entrega</span><p>Acesso digital no momento certo.</p></div>
-            <div className={styles.stat}><strong>04</strong><span>Escala</span><p>Afiliados e ferramentas para crescer.</p></div>
-          </div>
-        </section>
-
-        <section className={styles.final}>
-          <div className={styles.container}>
-            <div className={styles.finalCard}>
-              <div>
-                <span>TZ STORE</span>
-                <h2>Seu próximo<br /><em>movimento começa aqui.</em></h2>
-              </div>
-              <Link href="/marketplace" className={styles.primaryButton}>Explorar agora ↗</Link>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <footer className={styles.footer}>
-        <div className={styles.container}>
-          <div className={styles.footerTop}>
-            <Link href="/" aria-label="TZ Store — início"><Logo compact /></Link>
-            <p>Marketplace e infraestrutura para produtos digitais.</p>
-            <div className={styles.footerLinks}>
-              <Link href="/marketplace">Marketplace</Link>
-              <Link href="/producer">Vender</Link>
-              <Link href="/affiliate">Afiliados</Link>
-              <Link href="/login">Entrar</Link>
-              <Link href="/termos">Termos de Uso</Link>
-              <Link href="/privacidade">Privacidade</Link>
-              <Link href="/cookies">Cookies</Link>
-            </div>
-          </div>
-          <div className={styles.footerBottom}>
-            <span>© 2026 TZ Store. Todos os direitos reservados.</span>
-            <span>Plataforma de comércio digital.</span>
+        <div className={styles.marquee} aria-hidden="true">
+          <div className={styles.marqueeTrack}>
+            {[0, 1].map((copy) => (
+              <span key={copy}>
+                KEYS STEAM&nbsp;·&nbsp;ENTREGA DIGITAL&nbsp;·&nbsp;CHECKOUT SEGURO&nbsp;·&nbsp;
+                AFILIADOS&nbsp;·&nbsp;PRODUTORES&nbsp;·&nbsp;TZ STORE&nbsp;·&nbsp;
+              </span>
+            ))}
           </div>
         </div>
+
+        {error ? (
+          <p className={styles.apiError} role="status">
+            Não foi possível carregar o catálogo agora. <Link href="/marketplace">Abrir o marketplace</Link>
+          </p>
+        ) : null}
+
+        <Section eyebrow="Coleção" title="Em destaque" href="/marketplace"
+          empty={!loading && !data?.featured.length ? "Nenhum produto publicado ainda. Assim que os produtores publicarem, eles aparecem aqui." : undefined}>
+          {loading ? <SkeletonCards /> : (
+            <Carousel label="Produtos em destaque">
+              {data?.featured.map((p) => <ProductCard key={p.id} product={p} badge="Destaque" />)}
+            </Carousel>
+          )}
+        </Section>
+
+        {data && data.categories.length > 0 ? (
+          <Section eyebrow="Navegue" title="Categorias" href="/marketplace">
+            <div className={styles.categoryGrid}>
+              {data.categories.map((c) => (
+                <Link key={c.name} href={`/marketplace?category=${encodeURIComponent(c.name)}`} className={styles.categoryCard}>
+                  <strong>{c.name}</strong>
+                  <span>{c.count} {c.count === 1 ? "produto" : "produtos"}</span>
+                </Link>
+              ))}
+            </div>
+          </Section>
+        ) : null}
+
+        <Section eyebrow="Novidades" title="Lançamentos recentes" href="/marketplace"
+          empty={!loading && !data?.newReleases.length ? "Nenhum lançamento publicado por enquanto." : undefined}>
+          {loading ? <SkeletonCards /> : (
+            <div className={styles.grid}>
+              {data?.newReleases.slice(0, 8).map((p) => <ProductCard key={p.id} product={p} badge="Novo" />)}
+            </div>
+          )}
+        </Section>
+
+        {data && data.bestSellers.length > 0 ? (
+          <Section eyebrow="Prova real" title="Mais vendidos" href="/marketplace">
+            <Carousel label="Mais vendidos">
+              {data.bestSellers.map((p, i) => (
+                <ProductCard key={p.id} product={p} badge={`#${i + 1} em vendas`} />
+              ))}
+            </Carousel>
+          </Section>
+        ) : null}
+
+        {data && data.recommended.length > 0 ? (
+          <Section eyebrow="Bem avaliados" title="Recomendados" href="/marketplace?sort=rating_desc">
+            <div className={styles.grid}>
+              {data.recommended.slice(0, 8).map((p) => <ProductCard key={p.id} product={p} />)}
+            </div>
+          </Section>
+        ) : null}
+
+        <Section eyebrow="Para produtores" title="Venda na TZ Store">
+          <div className={styles.splitGrid}>
+            <Reveal>
+              <article className={styles.splitCard}>
+                <span className={styles.splitEyebrow}>PRODUTOR</span>
+                <h3>Produtos, keys, afiliados e payouts num painel só.</h3>
+                <p>Organização própria, planos configuráveis, estoque de keys criptografado e dashboards com dados reais das tuas vendas.</p>
+                <Link href="/producer" className={styles.ctaPrimary}>Começar a vender</Link>
+                <Link href="/plans" className={styles.splitLink}>Ver planos →</Link>
+              </article>
+            </Reveal>
+            <Reveal>
+              <article className={styles.splitCard}>
+                <span className={styles.splitEyebrow}>AFILIADO</span>
+                <h3>Promove, compartilha o link e acompanha a comissão.</h3>
+                <p>Cliques, conversões e saldo em tempo real, com programa de afiliados por produto.</p>
+                <Link href="/affiliate" className={styles.ctaGhost}>Área do afiliado</Link>
+              </article>
+            </Reveal>
+          </div>
+          {data && data.affiliateOpportunities.length > 0 ? (
+            <div className={styles.oppList}>
+              {data.affiliateOpportunities.slice(0, 6).map((opp) => (
+                <Link key={opp.id} href={`/product/${encodeURIComponent(opp.product.slug)}`} className={styles.oppCard}>
+                  <span>
+                    <strong>{opp.product.name}</strong>
+                    <small>{opp.product.category || "Produto digital"}</small>
+                  </span>
+                  <b>
+                    {opp.commissionType === "PERCENT"
+                      ? `${opp.commissionValue}% de comissão`
+                      : `${brl(opp.commissionValue)} de comissão`}
+                  </b>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className={styles.emptyNote}>Nenhum programa de afiliados aberto no momento.</p>
+          )}
+        </Section>
+
+        {data && data.featuredProducers.length > 0 ? (
+          <Section eyebrow="Comunidade" title="Produtores em destaque">
+            <div className={styles.producerGrid}>
+              {data.featuredProducers.map((producer) => (
+                <Link key={producer.id} href={`/produtor/${encodeURIComponent(producer.id)}`} className={styles.producerCard}>
+                  <span className={styles.producerInitial} aria-hidden="true">
+                    {producer.name.charAt(0).toUpperCase()}
+                  </span>
+                  <strong>{producer.name}</strong>
+                  <small>
+                    {producer.productsCount} {producer.productsCount === 1 ? "produto" : "produtos"}
+                    {producer.salesCount > 0 ? ` · ${producer.salesCount} ${producer.salesCount === 1 ? "venda" : "vendas"}` : ""}
+                  </small>
+                </Link>
+              ))}
+            </div>
+          </Section>
+        ) : null}
+
+        <section className={styles.finalCta}>
+          <Reveal>
+            <span className={styles.heroEyebrow}>TZ STORE</span>
+            <h2>Teu próximo jogo<br /><em>tá aqui.</em></h2>
+            <Link href="/marketplace" className={styles.ctaPrimary}>Explorar agora</Link>
+          </Reveal>
+        </section>
+      </main>
+      <footer className={styles.footer}>
+        <span>© {new Date().getFullYear()} TZ Store</span>
+        <nav aria-label="Rodapé">
+          <Link href="/marketplace">Explorar</Link>
+          <Link href="/plans">Planos</Link>
+          <Link href="/termos">Termos</Link>
+          <Link href="/privacidade">Privacidade</Link>
+          <Link href="/cookies">Cookies</Link>
+        </nav>
       </footer>
     </div>
   );

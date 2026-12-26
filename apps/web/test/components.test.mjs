@@ -631,3 +631,148 @@ test('cadastro exige aceite dos termos e oferece marketing opcional', () => {
   assert.match(html, /novidades e ofertas por e-mail \(opcional\)/);
   assert.match(html, /disabled=""/);
 });
+
+const PremiumDashboard = loadComponent('app/components/PremiumDashboard.tsx');
+
+test('dashboard premium renderiza título, períodos e skeleton sem dado falso', () => {
+  for (const [kind, title] of [
+    ['producer', /Receita em movimento/],
+    ['affiliate', /Seu alcance, seu retorno/],
+    ['admin', /O pulso da TZ Store/],
+  ]) {
+    const html = renderToString(React.createElement(PremiumDashboard, { kind }));
+    assert.match(html, title);
+    assert.match(html, />7(<!-- -->)?d</);
+    assert.match(html, />30(<!-- -->)?d</);
+    assert.match(html, />90(<!-- -->)?d</);
+    assert.match(html, /aria-busy="true"/);
+    assert.doesNotMatch(html, /R\$ 0,00/);
+  }
+});
+
+const LoginPage = loadComponent('app/login/page.tsx');
+const ForgotPasswordPage = loadComponent('app/account/forgot-password/page.tsx');
+const PlansPage = loadComponent('app/plans/page.tsx');
+
+test('login tem labels, link de recuperação e região aria-live', () => {
+  const html = renderToString(React.createElement(LoginPage));
+  assert.match(html, /<label[^>]*for="email"/);
+  assert.match(html, /<label[^>]*for="password"/);
+  assert.match(html, /href="\/account\/forgot-password"/);
+  assert.match(html, /Esqueci minha senha/);
+  assert.match(html, /aria-live="polite"/);
+  assert.match(html, /href="\/register"/);
+});
+
+test('esqueci minha senha tem label de e-mail e volta para o login', () => {
+  const html = renderToString(React.createElement(ForgotPasswordPage));
+  assert.match(html, /<label[^>]*for="email"/);
+  assert.match(html, /Enviar link de recuperação/);
+  assert.match(html, /href="\/login"/);
+  assert.match(html, /aria-live="polite"/);
+});
+
+test('planos mostra skeleton acessível sem inventar preço nem destaque', () => {
+  const html = renderToString(React.createElement(PlansPage));
+  assert.match(html, /aria-busy="true"/);
+  assert.match(html, /Carregando planos/);
+  assert.doesNotMatch(html, /R\$/);
+  assert.doesNotMatch(html, /Recomendado/);
+  assert.doesNotMatch(html, /Anual/);
+});
+
+const { ProductCard, Section } = loadModule(join(here, '..', 'app/components/storefront.tsx'));
+const ZedAssistant = loadComponent('app/components/ZedAssistant.tsx');
+
+test('card de produto mostra preço, plataforma e avaliação só quando real', () => {
+  const html = renderToString(React.createElement(ProductCard, {
+    product: {
+      id: 'p1', name: 'Jogo Teste', slug: 'jogo-teste', category: 'RPG',
+      type: 'GAME_KEY', platform: 'STEAM',
+      producer: { id: 'u1', name: 'Produtora' },
+      offers: [{ id: 'o1', name: 'Padrão', price: 4990 }],
+      rating: { average: 4.5, count: 12 },
+      keyAvailability: { platformLabel: 'Key Steam · PC', inStock: true },
+    },
+  }));
+  assert.match(html, /Jogo Teste/);
+  assert.match(html, /Key Steam · PC/);
+  assert.match(html, /49,90/);
+  assert.match(html, /4\.5/);
+  assert.match(html, /href="\/product\/jogo-teste"/);
+
+  const semAvaliacao = renderToString(React.createElement(ProductCard, {
+    product: {
+      id: 'p2', name: 'Sem Nota', slug: 'sem-nota', category: 'Ação',
+      offers: [{ id: 'o2', name: 'Padrão', price: 1000 }],
+      rating: { average: null, count: 0 },
+    },
+  }));
+  assert.doesNotMatch(semAvaliacao, /★/);
+});
+
+test('seção da vitrine mostra estado vazio honesto', () => {
+  const html = renderToString(React.createElement(Section, {
+    eyebrow: 'Coleção', title: 'Em destaque', empty: 'Nenhum produto publicado ainda.',
+  }, React.createElement('p', null, 'conteúdo')));
+  assert.match(html, /Nenhum produto publicado ainda/);
+  assert.doesNotMatch(html, /conteúdo/);
+});
+
+test('assistente é o Zed, sem nome antigo', () => {
+  const html = renderToString(React.createElement(ZedAssistant));
+  assert.match(html, /Zed/);
+  assert.doesNotMatch(html, /ninedtx/i);
+});
+
+test('carrinho persiste, soma key e fixa acesso digital em 1', () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+    removeItem: (key) => store.delete(key),
+  };
+  globalThis.window = { dispatchEvent() {}, addEventListener() {}, removeEventListener() {} };
+  const cart = loadModule(join(here, '..', 'lib/cart.ts'));
+
+  cart.clearCart();
+  cart.addToCart({ slug: 'jogo-a', quantity: 2, type: 'GAME_KEY', name: 'Jogo A' });
+  cart.addToCart({ slug: 'jogo-a', quantity: 3, type: 'GAME_KEY', name: 'Jogo A' });
+  cart.addToCart({ slug: 'curso-b', quantity: 5, type: 'COURSE', name: 'Curso B' });
+  let items = cart.readCart();
+  assert.equal(items.length, 2);
+  assert.equal(items.find((item) => item.slug === 'jogo-a').quantity, 5);
+  assert.equal(items.find((item) => item.slug === 'curso-b').quantity, 1);
+  assert.equal(cart.cartCount(items), 6);
+
+  cart.setCartQuantity('jogo-a', 99);
+  assert.equal(cart.readCart().find((item) => item.slug === 'jogo-a').quantity, cart.MAX_KEY_QUANTITY);
+  cart.setCartCoupon('jogo-a', ' promo10 ');
+  assert.equal(cart.readCart().find((item) => item.slug === 'jogo-a').couponCode, 'PROMO10');
+  cart.removeFromCart('curso-b');
+  items = cart.readCart();
+  assert.deepEqual(items.map((item) => item.slug), ['jogo-a']);
+  cart.clearCart();
+  assert.deepEqual(cart.readCart(), []);
+});
+
+test('botão de carrinho e config de order bump renderizam em pt-BR', () => {
+  const CartButton = loadComponent('app/components/CartButton.tsx');
+  const cartHtml = renderToString(React.createElement(CartButton));
+  assert.match(cartHtml, /Carrinho/);
+  assert.match(cartHtml, /aria-label="Abrir carrinho"/);
+
+  const OrderBumpConfig = loadComponent('app/components/OrderBumpConfig.tsx');
+  const bumpHtml = renderToString(React.createElement(OrderBumpConfig, {
+    product: { id: 'p1', name: 'Jogo A', slug: 'jogo-a', status: 'PUBLISHED' },
+    products: [
+      { id: 'p1', name: 'Jogo A', slug: 'jogo-a', status: 'PUBLISHED' },
+      { id: 'p2', name: 'Jogo B', slug: 'jogo-b', status: 'PUBLISHED' },
+      { id: 'p3', name: 'Rascunho', slug: 'rascunho', status: 'DRAFT' },
+    ],
+    token: 'cookie',
+  }));
+  assert.match(bumpHtml, /Jogo B/);
+  assert.doesNotMatch(bumpHtml, /Rascunho/);
+  assert.match(bumpHtml, /Oferta ativa no checkout/);
+});

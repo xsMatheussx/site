@@ -15,8 +15,8 @@ export default function CookiesPage() {
         {
           title: "1. Cookie de sessão (necessário)",
           paragraphs: [
-            "O cookie “tz_refresh” mantém você conectado com segurança: ele guarda, de forma protegida (httpOnly), o token que renova sua sessão sem pedir a senha a cada acesso. Duração: até 30 dias, ou até você sair da conta. Sem ele, o login não se mantém e áreas restritas (biblioteca, painéis de produtor, afiliado e admin) não funcionam.",
-            "Também guardamos no navegador (armazenamento local, não cookie) o token de acesso de curta duração e preferências de interface, como a inicial do seu nome no painel. Esses dados ficam no seu aparelho e são removidos ao sair da conta.",
+            "Os cookies “tz_access” (curta duração, cerca de 15 minutos) e “tz_refresh” (até 30 dias) mantêm você conectado com segurança: eles guardam, de forma protegida (httpOnly, sem leitura pelo JavaScript da página), os tokens da sua sessão. O cookie “tz_csrf” guarda um código aleatório que protege ações da conta contra requisições forjadas. Sem eles, o login não se mantém e áreas restritas (biblioteca, painéis de produtor, afiliado e admin) não funcionam.",
+            "Também guardamos no navegador (armazenamento local, não cookie) apenas uma marca de que a sessão está ativa e preferências de interface, como a inicial do seu nome no painel — nenhum token de acesso fica no armazenamento local. Esses dados ficam no seu aparelho e são removidos ao sair da conta.",
           ],
         },
         {

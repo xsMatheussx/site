@@ -384,3 +384,76 @@
     padding: 19px;
   }
 }
+
+/* Vitrine premium: galeria + relacionados */
+.gallery { position: relative; aspect-ratio: 16/9; border-radius: 20px; overflow: hidden; border: 1px solid #262636; margin: 26px 0 4px; background: radial-gradient(120% 120% at 50% 0%, #1d1d2b, #07070b); }
+.galleryImg { object-fit: cover; animation: galleryZoom 18s ease-in-out infinite alternate; }
+@keyframes galleryZoom { from { transform: scale(1); } to { transform: scale(1.06); } }
+.relatedGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 16px; }
+@media (max-width: 640px) { .relatedGrid { grid-template-columns: 1fr 1fr; gap: 10px; } }
+@media (prefers-reduced-motion: reduce) { .galleryImg { animation: none; } }
+
+/* --- Carrinho multi-item --- */
+.quantityRow {
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  color: #c9c7c0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.quantityControl {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.quantityControl button {
+  width: 36px;
+  height: 38px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.quantityControl button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.quantityControl b {
+  min-width: 34px;
+  text-align: center;
+  font-size: 14px;
+}
+
+.cartButton {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(216, 122, 102, 0.5);
+  border-radius: 11px;
+  background: rgba(169, 79, 62, 0.1);
+  color: #e79a88;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.cartButton:hover {
+  background: rgba(169, 79, 62, 0.18);
+  transform: translateY(-1px);
+}

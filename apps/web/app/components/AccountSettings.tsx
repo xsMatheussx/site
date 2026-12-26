@@ -6,6 +6,7 @@ import { useStoredToken } from "./useStoredToken";
 import styles from "./SectionView.module.css";
 import TotpQrCode from "./TotpQrCode";
 import { apiErrorMessage } from "../../lib/api-error";
+import { clearSessionFlag } from "../../lib/api-session";
 import { isValidDocument, maskDocumentInput, onlyDigits } from "../../lib/document";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -259,8 +260,7 @@ export default function AccountSettings({ section }: { section: string }) {
       "Conta excluída.",
     );
     if (result) {
-      localStorage.removeItem("tz_access_token");
-      window.dispatchEvent(new Event("storage"));
+      clearSessionFlag();
       router.push("/");
     }
   }

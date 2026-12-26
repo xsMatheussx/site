@@ -5,9 +5,12 @@ import { FormEvent, useEffect, useMemo, useState, useSyncExternalStore } from "r
 import { DashboardShell } from "../components/SiteShell";
 import OnboardingChecklist from "../components/OnboardingChecklist";
 import ProducerVisual from "../components/ProducerVisual";
+import PremiumDashboard from "../components/PremiumDashboard";
+import OrderBumpConfig from "../components/OrderBumpConfig";
 import homeStyles from "../Home.module.css";
 import styles from "./Producer.module.css";
 import { apiErrorMessage } from "../../lib/api-error";
+import { getSessionSnapshot } from "../../lib/api-session";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
 
@@ -17,6 +20,7 @@ const emptyForm = {
   description: "",
   category: "E-books",
   type: "FILE",
+  platform: "STEAM",
   offerName: "Oferta principal",
   price: "",
 };
@@ -61,7 +65,7 @@ function subscribeToken(callback: () => void) {
 }
 
 function getTokenSnapshot() {
-  return localStorage.getItem("tz_access_token") || "";
+  return getSessionSnapshot();
 }
 
 function getServerToken() {
@@ -245,6 +249,7 @@ export default function ProducerPage() {
           description: form.description.trim(),
           category: form.category.trim(),
           type: form.type,
+          ...(form.type === "GAME_KEY" ? { platform: form.platform } : {}),
         }),
       });
 
@@ -512,6 +517,8 @@ export default function ProducerPage() {
               <div className={styles.heroActions}>
                 <a href="#novo-produto" className={styles.primaryButton}>Criar produto <span>↗</span></a>
                 <Link href="/producer/products" className={styles.secondaryButton}>Abrir catálogo <span>→</span></Link>
+                <Link href="/producer/billing" className={styles.secondaryButton}>Plano e faturamento <span>→</span></Link>
+                <Link href="/producer/keys" className={styles.secondaryButton}>Estoque de keys <span>→</span></Link>
                 <button type="button" className={styles.secondaryButton} onClick={() => void downloadSalesCsv()}>Exportar vendas (CSV)</button>
               </div>
             </div>
@@ -539,6 +546,8 @@ export default function ProducerPage() {
             </article>
           ))}
         </section>
+
+        <PremiumDashboard kind="producer" />
 
         {loaded && <OnboardingChecklist steps={checklist} />}
 
@@ -612,9 +621,22 @@ export default function ProducerPage() {
                     <option value="COURSE">Curso</option>
                     <option value="CONTENT">Conteúdo</option>
                     <option value="COMMUNITY">Comunidade</option>
+                    <option value="GAME_KEY">Key de jogo</option>
                   </select>
                 </label>
+                {form.type === "GAME_KEY" ? (
+                  <label>
+                    Plataforma de ativação
+                    <select value={form.platform} onChange={(event) => setForm((current) => ({ ...current, platform: event.target.value }))}>
+                      <option value="STEAM">Key Steam · PC</option>
+                      <option value="MICROSOFT_PC">Key Microsoft · PC (Minecraft)</option>
+                    </select>
+                  </label>
+                ) : null}
               </div>
+              {form.type === "GAME_KEY" ? (
+                <p>Depois de criar, importe as keys em <Link href="/producer/keys">Estoque de keys</Link>. Sem estoque, a compra fica bloqueada.</p>
+              ) : null}
 
               <div className={styles.formDivider}>
                 <span>OFERTA PRINCIPAL</span>
@@ -794,6 +816,22 @@ export default function ProducerPage() {
                     ))
                   )}
                 </div>
+              </div>
+
+              <div className={styles.manageBlock}>
+                <span className={styles.blockLabel}>OFERTA EXTRA</span>
+                <h3>Order bump no checkout</h3>
+                <p>
+                  Ofereça outro produto seu com desconto para quem está comprando
+                  este. O cliente aceita ou recusa no checkout e tudo vai em um
+                  único pedido.
+                </p>
+                <OrderBumpConfig
+                  key={selectedProduct.id}
+                  product={selectedProduct}
+                  products={products}
+                  token={token}
+                />
               </div>
             </div>
           </section>

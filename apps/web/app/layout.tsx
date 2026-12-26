@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { siteUrl } from "../lib/site";
+import ApiSessionInstaller from "./components/ApiSessionInstaller";
 import CookieConsent from "./components/CookieConsent";
+import ZedAssistant from "./components/ZedAssistant";
 import "./globals.css";
 
 import "./tz-design-system.css";
@@ -14,20 +16,20 @@ import "./tz-a11y.css";
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: { default: "TZ Store", template: "%s — TZ Store" },
-  description: "Venda, descubra e acesse produtos digitais.",
+  description: "Keys de jogos e produtos digitais com entrega digital, checkout seguro e área para produtores e afiliados.",
   applicationName: "TZ Store",
   openGraph: {
     siteName: "TZ Store",
     locale: "pt_BR",
     type: "website",
     title: "TZ Store",
-    description: "Venda, descubra e acesse produtos digitais.",
+    description: "Keys de jogos e produtos digitais com entrega digital, checkout seguro e área para produtores e afiliados.",
     images: [{ url: "/tz-logo.svg", alt: "TZ Store" }],
   },
   twitter: {
     card: "summary",
     title: "TZ Store",
-    description: "Venda, descubra e acesse produtos digitais.",
+    description: "Keys de jogos e produtos digitais com entrega digital, checkout seguro e área para produtores e afiliados.",
   },
   robots: { index: true, follow: true },
 };
@@ -37,7 +39,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   // Permite usar as safe-areas do iPhone (notch/home indicator).
   viewportFit: "cover",
-  themeColor: "#0a1117",
+  themeColor: "#050505",
 };
 
 export default function RootLayout({
@@ -49,8 +51,10 @@ export default function RootLayout({
     <html lang="pt-BR">
       <body>
         <a href="#conteudo" className="tz-skip-link">Pular para o conteúdo</a>
+        <ApiSessionInstaller />
         <div id="conteudo" tabIndex={-1}>{children}</div>
         <CookieConsent />
+        <ZedAssistant />
       </body>
     </html>
   );

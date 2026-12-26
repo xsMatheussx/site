@@ -20,6 +20,7 @@ const sectionInfo: Record<string, { title: string; description: string; kicker: 
   files: { title: "Arquivos", description: "Conteúdo digital que será entregue aos compradores.", kicker: "ENTREGA" },
   affiliates: { title: "Afiliados", description: "Configure programas para ampliar o alcance dos seus produtos.", kicker: "CRESCIMENTO" },
   payouts: { title: "Repasses", description: "Saldo das suas vendas e solicitação de saque.", kicker: "FINANCEIRO" },
+  orders: { title: "Pedidos", description: "Itens vendidos dos seus produtos, um por linha.", kicker: "VENDAS" },
   wallet: { title: "Saldo", description: "Saldo das suas vendas e solicitação de saque.", kicker: "FINANCEIRO" },
 };
 
@@ -65,6 +66,14 @@ type AffiliateProgram = {
 };
 
 type ProductListResponse = { data?: Product[] };
+type ProducerOrderItem = {
+  id: string; orderId: string; orderStatus: string;
+  customer?: { name?: string; email?: string };
+  product?: { name?: string; slug?: string };
+  quantity: number; total: number; isBump?: boolean; status: string;
+  sale?: { producerNet?: number; platformFee?: number } | null;
+  createdAt: string;
+};
 
 function money(cents: number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
@@ -78,7 +87,7 @@ function bytes(value?: number | null) {
 }
 
 function statusLabel(status: string) {
-  const labels: Record<string, string> = { PUBLISHED: "Publicado", DRAFT: "Rascunho", ARCHIVED: "Arquivado", ACTIVE: "Ativo", INACTIVE: "Inativo" };
+  const labels: Record<string, string> = { PUBLISHED: "Publicado", DRAFT: "Rascunho", ARCHIVED: "Arquivado", ACTIVE: "Ativo", INACTIVE: "Inativo", PAID: "Pago", PENDING: "Pendente", REFUNDED: "Reembolsado", CANCELED: "Cancelado" };
   return labels[status.toUpperCase()] || status;
 }
 
@@ -102,6 +111,7 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
   const [products, setProducts] = useState<Product[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [files, setFiles] = useState<ProductFile[]>([]);
+  const [orderItems, setOrderItems] = useState<ProducerOrderItem[]>([]);
   const [search, setSearch] = useState("");
   const [loadedKey, setLoadedKey] = useState("");
   const loadKey = `${section}|${token}`;
@@ -133,6 +143,10 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
 
   // Busca pura (sem setState): quem chama aplica o resultado.
   const fetchSectionData = useCallback(async () => {
+    if (section === "orders") {
+      const result = await api<{ data?: ProducerOrderItem[] }>("/dashboards/producer/orders");
+      return { products: [] as Product[], offers: [] as Offer[], files: [] as ProductFile[], orderItems: result.data || [] };
+    }
     const result = await api<ProductListResponse>("/products/mine");
     const list = Array.isArray(result.data) ? result.data : [];
     let nextProducts = list;
@@ -158,7 +172,7 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
       }
     }
 
-    return { products: nextProducts, offers: nextOffers, files: nextFiles };
+    return { products: nextProducts, offers: nextOffers, files: nextFiles, orderItems: [] as ProducerOrderItem[] };
   }, [api, section]);
 
   const load = useCallback(async () => {
@@ -168,6 +182,7 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
       setProducts(data.products);
       setOffers(data.offers);
       setFiles(data.files);
+      setOrderItems(data.orderItems);
       setError("");
     } catch (err: unknown) {
       setError(errorMessage(err, "Não foi possível carregar os dados."));
@@ -185,6 +200,8 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
         setProducts(data.products);
         setOffers(data.offers);
         setFiles(data.files);
+        setOrderItems(data.orderItems);
+      setOrderItems(data.orderItems);
         setError("");
       })
       .catch((err: unknown) => {
@@ -287,7 +304,7 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
       ) : (
         <>
           {isPayoutSection ? (<><ProducerPayouts /><StatementSection kind="producer" /></>) : (<>
-          <ContextStage area="producer" section={section} count={section === "offers" ? offers.length : section === "files" ? files.length : products.length} />
+          <ContextStage area="producer" section={section} count={section === "offers" ? offers.length : section === "files" ? files.length : section === "orders" ? orderItems.length : products.length} />
 
           <div className={styles.sectionToolbar}>
             <div className={styles.searchField}>
@@ -295,8 +312,10 @@ export default function ProducerSectionPage({ params }: { params: Promise<{ sect
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Pesquisar ${info.title.toLowerCase()}...`} aria-label={`Pesquisar ${info.title.toLowerCase()}`} />
             </div>
             <div className={styles.toolbarActions}>
-              <span className={styles.count}>{section === "offers" ? filteredOffers.length : section === "files" ? filteredFiles.length : filteredProducts.length} registros</span>
-              {section === "offers" && <button className={styles.primaryButton} type="button" onClick={() => setShowOfferForm((value) => !value)}>+ Nova oferta</button>}
+              <span className={styles.count}>{section === "offers" ? filteredOffers.length : section === "files" ? filteredFiles.length : section === "orders" ? orderItems.length : filteredProducts.length} registros</span>
+              {section === "orders" && <section className={styles.dataSection}>{loading ? <Loading /> : orderItems.length === 0 ? <EmptyState title="Nenhum pedido ainda" text="Quando um item seu vender, ele aparece aqui." /> : <div className={styles.table}>{orderItems.map((item) => <div className={styles.row} key={item.id}><div className={styles.rowMain}><strong>{item.product?.name || "Produto"} × {item.quantity}{item.isBump ? " · oferta extra" : ""}</strong><small>{item.customer?.name || item.customer?.email || "Cliente"} · pedido {item.orderId.slice(0, 8)}</small></div><span>{money(item.total)}</span><span>{item.sale ? `líquido ${money(item.sale.producerNet || 0)}` : "—"}</span><span className={`${styles.status} ${statusClass(item.status)}`}>{statusLabel(item.status)}</span></div>)}</div>}</section>}
+
+          {section === "offers" && <button className={styles.primaryButton} type="button" onClick={() => setShowOfferForm((value) => !value)}>+ Nova oferta</button>}
               {section === "files" && <button className={styles.primaryButton} type="button" onClick={() => setSelectedFileProduct(products[0]?.id || "")}>+ Adicionar arquivo</button>}
               {section === "affiliates" && <button className={styles.primaryButton} type="button" onClick={() => setShowAffiliateForm((value) => !value)}>+ Criar programa</button>}
             </div>

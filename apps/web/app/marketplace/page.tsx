@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import styles from "./Marketplace.module.css";
 import homeStyles from "../Home.module.css";
 import FavoriteButton, { RatingStars } from "../components/FavoriteButton";
+import CartButton from "../components/CartButton";
 import { useStoredToken } from "../components/useStoredToken";
 import { apiErrorMessage } from "../../lib/api-error";
 
@@ -182,12 +183,15 @@ function MarketplaceContent() {
             </Link>
           </nav>
 
-          <Link
-            href="/login"
-            className={styles.login}
-          >
-            Entrar
-          </Link>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+            <CartButton />
+            <Link
+              href="/login"
+              className={styles.login}
+            >
+              Entrar
+            </Link>
+          </span>
         </div>
       </header>
 
@@ -240,7 +244,7 @@ function MarketplaceContent() {
               onChange={(e) => setQ(e.target.value)} aria-label="Buscar produtos"
             />
           </label>
-          <label className={styles.field}>
+          <label className={styles.field} id="categorias">
             <span>Categoria</span>
             <select value={category} onChange={(e) => updateParams({ category: e.target.value })} aria-label="Filtrar por categoria">
               <option value="">Todas</option>

@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import styles from "./Affiliate.module.css";
 import { useStoredToken } from "../components/useStoredToken";
 import PaginationControls from "../components/PaginationControls";
+import PremiumDashboard from "../components/PremiumDashboard";
 import { apiErrorMessage } from "../../lib/api-error";
+import { getSessionSnapshot } from "../../lib/api-session";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -72,7 +74,7 @@ export default function AffiliatePage() {
   const loading = loadedSearch !== `${search.trim()}|${opportunitiesPage}`;
 
   async function downloadCommissionsCsv() {
-    const token = localStorage.getItem("tz_access_token") || "";
+    const token = getSessionSnapshot();
     if (!token) return;
     try {
       const response = await fetch(`${API}/reports/affiliate/commissions.csv`, {
@@ -122,7 +124,7 @@ export default function AffiliatePage() {
 
   useEffect(() => {
     if (!hasToken) return;
-    const token = localStorage.getItem("tz_access_token") || "";
+    const token = getSessionSnapshot();
     if (!token) return;
     const timer = setTimeout(() => {
       setSectionsLoading(true);
@@ -266,6 +268,7 @@ export default function AffiliatePage() {
 
         {hasToken && (
           <>
+            <PremiumDashboard kind="affiliate" />
             <section style={{ marginTop: 40 }}>
               <h2 className={styles.title} style={{ fontSize: 24 }}>Meus links</h2>
               <div style={{ display: "flex", margin: "12px 0" }}>

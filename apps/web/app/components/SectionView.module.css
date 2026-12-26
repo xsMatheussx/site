@@ -31,3 +31,7 @@
 .table { box-shadow: 0 24px 70px rgba(0,0,0,.24); }
 .row { transition: background .18s ease, transform .18s ease; }
 .row:hover { background: rgba(169,79,62,.035); }
+
+/* Itens de pedido multi-item (order bump incluso) */
+.recordCell { display:grid; gap:5px; min-width:0; }
+.orderItems { display:grid; gap:2px; color:#858880; font-size:11px; line-height:1.5; }

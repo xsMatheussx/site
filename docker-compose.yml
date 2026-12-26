@@ -1,3 +1,7 @@
+# TZ Store — desenvolvimento local: só Postgres + Redis.
+# API e web rodam no host (`pnpm dev`). Portas presas em 127.0.0.1 para
+# não expor banco de dev na rede local. Senha fraca é SÓ de dev; produção
+# usa docker-compose.prod.yml + .env.production (ver DEPLOY.md).
 services:
   postgres:
     image: postgres:17-alpine
@@ -5,10 +9,25 @@ services:
       POSTGRES_DB: tz_store
       POSTGRES_USER: tz
       POSTGRES_PASSWORD: tz
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: ["tz_postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tz -d tz_store"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   redis:
     image: redis:8-alpine
-    ports: ["6379:6379"]
+    # Mesmo comportamento de produção (AOF) para a fila de jobs não
+    # sumir a cada restart do container em dev.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["tz_redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 volumes:
   tz_postgres:
+  tz_redis:

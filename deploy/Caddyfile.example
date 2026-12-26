@@ -1,0 +1,78 @@
+# TZ Store — reverse proxy de produção (EXEMPLO, nada ativado).
+#
+# Pré-requisitos (ver DEPLOY.md):
+#   1. Domínio contratado e DNS apontando loja./api. (A/AAAA) para a VPS.
+#   2. Stack de pé via docker-compose.prod.yml (web em 127.0.0.1:3000,
+#      api em 127.0.0.1:3001 — só localhost, quem expõe é o Caddy).
+#   3. Firewall da VPS liberando só 22 (SSH), 80 e 443.
+#   4. No .env.production, com loja e API em subdomínios do mesmo pai:
+#        WEB_ORIGIN=https://loja.seudominio.com.br
+#        WEB_PUBLIC_URL=https://loja.seudominio.com.br
+#        NEXT_PUBLIC_API_URL=https://api.seudominio.com.br/api/v1
+#        COOKIE_DOMAIN=.seudominio.com.br   <-- sem isso o JS da loja não
+#            lê o cookie CSRF (tz_csrf) emitido pela API e mutações
+#            autenticadas por cookie falham. Não use o domínio de outro
+#            site nem um sufixo público (.com.br sozinho é inválido).
+#        COOKIE_SECURE=true
+#        TRUST_PROXY=1   <-- só atrás deste proxy; sem proxy, deixe vazio
+#            (x-forwarded-for é falsificável e o rate limit por IP quebra).
+#
+# Instalação típica: copiar para /etc/caddy/Caddyfile (trocando
+# seudominio.com.br pelo domínio real), `caddy validate` e
+# `systemctl reload caddy`. O Caddy emite/renova o HTTPS (Let's Encrypt)
+# sozinho — 80 precisa estar aberta para o desafio ACME.
+#
+# Headers: a CSP fina já vem da aplicação (Next na web, helmet na API) e
+# NÃO é duplicada aqui para não divergir. O proxy só reforça o básico.
+
+(tz_security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(self)"
+		# Não vaza versão do proxy.
+		-Server
+	}
+}
+
+loja.seudominio.com.br {
+	import tz_security_headers
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000
+	log {
+		output file /var/log/caddy/tz-loja.log {
+			roll_size 10mb
+			roll_keep 3
+		}
+	}
+}
+
+api.seudominio.com.br {
+	import tz_security_headers
+	encode zstd gzip
+	# Upload de arquivo de produto vai até 50 MB (STORAGE_MAX_BYTES);
+	# o teto do proxy fica um pouco acima para não cortar upload válido.
+	request_body {
+		max_size 55MB
+	}
+	reverse_proxy 127.0.0.1:3001 {
+		# Webhook do gateway e checkout não podem esperar timeout curto.
+		transport http {
+			dial_timeout 10s
+			response_header_timeout 60s
+		}
+	}
+	log {
+		output file /var/log/caddy/tz-api.log {
+			roll_size 10mb
+			roll_keep 3
+		}
+	}
+}
+
+# www -> loja (remova se não for usar www; exige DNS www apontado também).
+www.seudominio.com.br {
+	redir https://loja.seudominio.com.br{uri} permanent
+}

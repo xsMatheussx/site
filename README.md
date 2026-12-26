@@ -49,8 +49,8 @@ quote e criação de pedido).
 
 - `apps/web`: Next.js + React + TypeScript
 - `apps/api`: NestJS + TypeScript (API REST versionada em `/api/v1`)
-- PostgreSQL + Prisma (schema em `apps/api/schema.prisma`, espelhado em
-  `prisma/schema.prisma`; migrations em `apps/api/migrations`)
+- PostgreSQL + Prisma (schema único em `apps/api/schema.prisma`;
+  migrations em `apps/api/migrations`)
 - Redis (rate limiting distribuído; a API sobe sem ele em dev)
 - pnpm workspaces, Docker
 

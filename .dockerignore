@@ -5,10 +5,16 @@ node_modules
 dist
 **/dist
 .git
+.github
+# Segredos e dados locais nunca entram no contexto de build.
 .env
 .env.*
 !.env.example
 !.env.production.example
+backups
+*.dump
+*.dump.sha256
+storage
+apps/api/storage
 coverage
 *.log
-apps/api/storage

@@ -269,6 +269,14 @@ else
 fi
 
 [[ -s "$TMP_DUMP" ]] || die "pg_dump gerou arquivo vazio; backup abortado"
+# Confere que o dump é legível (TOC do formato custom) antes de publicar:
+# backup que o pg_restore não abre não é backup.
+if command -v pg_restore >/dev/null 2>&1; then
+  pg_restore --list "$TMP_DUMP" >/dev/null \
+    || die "pg_restore --list não conseguiu ler o dump gerado; backup abortado"
+else
+  log "Aviso: pg_restore não está no host; legibilidade do dump não conferida aqui (checksum segue gerado)."
+fi
 chmod 600 "$TMP_DUMP"
 
 HASH="$(sha256_of "$TMP_DUMP")"

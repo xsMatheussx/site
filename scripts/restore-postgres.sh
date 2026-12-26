@@ -105,8 +105,24 @@ else
   log "Aviso: sem $DUMP_FILE.sha256 ao lado; seguindo sem validação de checksum."
 fi
 
+# Dump ilegível (truncado/corrompido) aborta antes de tocar no banco,
+# quando há pg_restore no host para conferir o TOC.
+if command -v pg_restore >/dev/null 2>&1; then
+  pg_restore --list "$DUMP_FILE" >/dev/null \
+    || die "pg_restore --list não conseguiu ler $(basename "$DUMP_FILE"); restore abortado"
+fi
+
 if [[ "$CONFIRMED" -ne 1 ]]; then
-  die "restore sobrescreve o banco alvo e exige confirmação explícita: repita com --yes ou RESTORE_CONFIRM=1"
+  if [[ -t 0 && -t 2 ]]; then
+    printf 'O restore SOBRESCREVE o banco alvo com %s.\n' "$(basename "$DUMP_FILE")" >&2
+    printf 'Digite RESTAURAR para confirmar (qualquer outra coisa aborta): ' >&2
+    read -r typed || typed=""
+    [[ "$typed" == "RESTAURAR" ]] \
+      || die "confirmação não digitada; restore abortado sem tocar no banco"
+    CONFIRMED=1
+  else
+    die "restore sobrescreve o banco alvo e exige confirmação explícita: repita com --yes ou RESTORE_CONFIRM=1"
+  fi
 fi
 
 is_truthy() {

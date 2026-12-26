@@ -1,8 +1,39 @@
 # TZ Store — produção/staging em um servidor (VPS) com Docker.
-# Uso: copie .env.production.example para .env.production, preencha e rode
-#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
-# TLS/domínio: coloque um reverse proxy (Caddy/Nginx/Traefik) na frente
-# apontando loja->web:3000 e api->api:3001 (ver DEPLOY.md).
+#
+# Uso (ver DEPLOY.md para o passo a passo completo):
+#   cp .env.production.example .env.production   # preencher, nunca commitar
+#   docker compose -f docker-compose.prod.yml --env-file .env.production build
+#   docker compose -f docker-compose.prod.yml --env-file .env.production \
+#     --profile migrate run --rm migrate        # migrations: passo EXPLÍCITO
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+#
+# Migrations NÃO rodam sozinhas a cada subida de réplica e seed NUNCA roda
+# em produção (o seed é de desenvolvimento e recusa NODE_ENV=production;
+# ele nem entra na imagem da API).
+#
+# TLS/domínio: reverse proxy na frente (exemplo em deploy/Caddyfile.example)
+# apontando loja->127.0.0.1:3000 e api->127.0.0.1:3001. Postgres e Redis
+# não publicam porta nenhuma: só a rede interna `backend` os alcança.
+#
+# POSTGRES_PASSWORD entra na DATABASE_URL montada abaixo: use senha
+# URL-safe (ex.: `openssl rand -hex 24`), sem @ : / ? # %.
+
+name: tz-store
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &app-hardening
+  init: true # tini como PID 1: repassa SIGTERM e colhe zumbis
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging: *default-logging
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -10,72 +41,168 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-tz_store}
       POSTGRES_USER: ${POSTGRES_USER:-tz}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
+      # Só é usado na inicialização de um volume novo; trocar a senha depois
+      # exige ALTER USER no banco (ver DEPLOY.md, rotação de segredos).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env.production}
     volumes:
       - tz_postgres_prod:/var/lib/postgresql/data
+    networks:
+      - backend
+    stop_grace_period: 60s
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tz}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-tz} -d $${POSTGRES_DB:-tz_store}"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging: *default-logging
 
   redis:
     image: redis:8-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    # AOF a cada segundo: fila de jobs/rate-limit sobrevivem a restart.
+    # noeviction: sob pressão de memória o Redis recusa escrita em vez de
+    # descartar job silenciosamente (ver nota de persistência no DEPLOY.md).
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
     volumes:
       - tz_redis_prod:/data
+    networks:
+      - backend
+    stop_grace_period: 30s
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
+    logging: *default-logging
 
+  # Passo explícito de deploy: `... --profile migrate run --rm migrate`.
+  # Roda `prisma migrate deploy` (só aplica migrations versionadas, nunca
+  # gera migration nova nem roda seed) e sai. Faça backup ANTES (DEPLOY.md).
   migrate:
+    profiles: ["migrate"]
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+    image: tz-store-api:${IMAGE_TAG:-local}
     command: ["sh", "-c", "cd apps/api && ./node_modules/.bin/prisma migrate deploy --schema ./schema.prisma"]
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-tz}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tz_store}
+      NODE_ENV: production
+      HOME: /tmp
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tz}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env.production}@postgres:5432/${POSTGRES_DB:-tz_store}?schema=public
+    networks:
+      - backend
     depends_on:
       postgres:
         condition: service_healthy
+    <<: *app-hardening
 
   api:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+    image: tz-store-api:${IMAGE_TAG:-local}
     restart: unless-stopped
     env_file: .env.production
     environment:
       NODE_ENV: production
       API_PORT: 3001
-      DATABASE_URL: postgresql://${POSTGRES_USER:-tz}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tz_store}
+      HOME: /tmp
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tz}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env.production}@postgres:5432/${POSTGRES_DB:-tz_store}?schema=public
       REDIS_URL: redis://redis:6379
     ports:
+      # Só localhost: quem expõe para a internet é o reverse proxy (HTTPS).
       - "127.0.0.1:3001:3001"
+    networks:
+      - frontend # saída p/ gateway/SMTP/storage + entrada via proxy local
+      - backend # postgres/redis (rede interna, sem saída)
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    stop_grace_period: 30s # Nest enableShutdownHooks drena no SIGTERM
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/v1/observability/ready || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
+    <<: *app-hardening
 
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?defina NEXT_PUBLIC_API_URL}
+        # Embutida no bundle no build: trocar o domínio da API exige rebuild.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?defina NEXT_PUBLIC_API_URL no .env.production}
+    image: tz-store-web:${IMAGE_TAG:-local}
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 3000
       HOSTNAME: 0.0.0.0
+      HOME: /tmp
+      NEXT_TELEMETRY_DISABLED: "1"
     ports:
       - "127.0.0.1:3000:3000"
+    networks:
+      - frontend
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      # Cache de imagem/ISR do Next precisa de escrita; o resto é imutável.
+      - /app/apps/web/.next/cache:size=128m,mode=1777
+    stop_grace_period: 30s
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
+    <<: *app-hardening
+
+networks:
+  frontend:
+  backend:
+    internal: true # postgres/redis sem rota para fora nem porta publicada
 
 volumes:
   tz_postgres_prod:
